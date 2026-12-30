@@ -161,6 +161,14 @@ pub fn on_key(scancode: u8) {
         // Si un process userspace attend stdin, on lui route le caractère
         let stdin_pending = unsafe { crate::io::stdin::WAITING_TASK } != usize::MAX;
         if stdin_pending {
+
+            // Ctrl+C : tue le process qui tient le clavier
+            if unsafe { CTRL_HELD } && ch == b'c' {
+                crate::println!("^C");
+                crate::task::scheduler::task_kill(unsafe { crate::io::stdin::WAITING_TASK });
+                return;
+            }
+
             crate::klib::sync::without_irq(|| {
 
                 if ch == 8 {

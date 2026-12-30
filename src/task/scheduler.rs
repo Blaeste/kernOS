@@ -213,10 +213,11 @@ unsafe fn release_task(idx: usize) {
         }
 
         // 2. Rend le clavier s'il était routé vers cette tâche
-        if crate::io::stdin::WAITING_TASK == idx {
-            crate::io::stdin::WAITING_TASK = usize::MAX;
-        }
         tasks[idx].stdin_wait = false;
+        if crate::io::stdin::WAITING_TASK == idx {
+            while crate::io::stdin::pop_last() {} // sa ligne en cours n'est pas pour le suivant
+            crate::io::stdin::next_reader();
+        }
         tasks[idx].waiting_for = usize::MAX;
 
         // 3. Ferme les fd oubliés (c'est ce qui rend les pipes)

@@ -150,26 +150,22 @@ fn sys_read(fd: u64, buf_ptr: u64, len: u64) -> u64 {
 
     if fd == 0 {
 
-        unsafe {
+        // Un seul process tient le clavier ; les autres attendent leur tour.
+        // IF=0 entre le test et le blocage : pas de reveil manque.
+        return crate::klib::sync::without_irq(|| unsafe {
+
             let cur = *addr_of!(CURRENT);
+            if crate::io::stdin::WAITING_TASK == usize::MAX { crate::io::stdin::WAITING_TASK = cur; }
 
-            // Annonce l'attente AVANT de tester le buffer : si un '\n' arrive
-            // entre-temps, le clavier verra WAITING_TASK et nous réveillera
-            // (pas de wakeup manqué). Si des données sont déjà là, on saute
-            // le blocage et on nettoie l'état d'attente.
-            (*addr_of_mut!(TASKS))[cur].stdin_wait = true;
-            crate::io::stdin::WAITING_TASK = cur;
-
-            if crate::io::stdin::available() == 0 {
+            while crate::io::stdin::WAITING_TASK != cur || !crate::io::stdin::has_line() {
+                (*addr_of_mut!(TASKS))[cur].stdin_wait = true;
                 core::arch::asm!("int 0x81", options(nostack));
             }
 
-            // Réveillé (ou données déjà présentes) : nettoie l'état d'attente
-            (*addr_of_mut!(TASKS))[cur].stdin_wait = false;
-            crate::io::stdin::WAITING_TASK = usize::MAX;
-
-            return crate::io::stdin::read(buf) as u64;
-        }
+            let n = crate::io::stdin::read(buf);
+            crate::io::stdin::next_reader();
+            n as u64
+        });
     }
 
     if fd < 3 || fd as usize >= MAX_FDS { return u64::MAX; }
