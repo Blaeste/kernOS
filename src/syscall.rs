@@ -75,8 +75,7 @@ fn sys_write(fd: u64, buf_ptr: u64, len: u64) -> u64 {
 
 /// syscall 1 : exit(code)
 fn sys_exit(_code: u64) -> u64 {
-    crate::task::scheduler::task_exit();
-    0
+    crate::task::scheduler::task_exit()
 }
 
 /// syscall 2: getpid() -> index de la tâche courante
@@ -137,14 +136,7 @@ fn sys_close(fd: u64) -> u64 {
 
     if !fds[idx].active { return u64::MAX; }
 
-    match fds[idx].kind {
-
-        FD_PIPE_WRITE   => crate::ipc::pipe_close_write(fds[idx].pos),
-        FD_PIPE_READ    => crate::ipc::pipe_close_read(fds[idx].pos),
-        _               => {}
-    }
-
-    fds[idx].active = false;
+    crate::ipc::close_fd(&mut fds[idx]);
     0
 }
 
@@ -233,26 +225,8 @@ fn sys_read(fd: u64, buf_ptr: u64, len: u64) -> u64 {
 /// syscall 7 : kill(pid, sig) — SIGKILL(9) uniquement pour l'instant
 fn sys_kill(pid: u64, sig: u64) -> u64 {
 
-    let idx = pid as usize;
-    if idx >= crate::task::scheduler::MAX_TASKS { return u64::MAX; }
-
-    unsafe {
-        if !(*addr_of!(TASKS))[idx].active { return u64::MAX; }
-
-        if sig == 9 {
-
-            // Réveille les tâche qui attendaient ce pid
-            for i in 0..crate::task::scheduler::MAX_TASKS {
-
-                if (*addr_of!(TASKS))[i].waiting_for == idx {
-
-                    (*addr_of_mut!(TASKS))[i].waiting_for = usize::MAX;
-                }
-            }
-            (*addr_of_mut!(TASKS))[idx].active = false;
-        }
-    }
-    0
+    if sig != 9 { return u64::MAX; }
+    if crate::task::scheduler::task_kill(pid as usize) { 0 } else { u64::MAX }
 }
 
 /// syscall 8 : wait(pid) — bloque jusqu'à ce que pid se termine
@@ -281,9 +255,6 @@ fn sys_wait(pid: u64) -> u64 {
 /// Alloue un pipe kernel et deux fd dans la table de la tâche courante.
 fn sys_pipe() -> u64 {
 
-    let pipe_idx = crate::ipc::alloc_pipe();
-    if pipe_idx == usize::MAX { return u64::MAX; }
-
     let cur = unsafe { *addr_of!(CURRENT) };
     let fds = unsafe { &mut (*addr_of_mut!(TASKS))[cur].fds };
 
@@ -300,6 +271,10 @@ fn sys_pipe() -> u64 {
     }
 
     if fd_r == usize::MAX || fd_w == usize::MAX { return u64::MAX; }
+
+    // Le pipe APRÈS les fd : alloué avant, il serait perdu quand la table est pleine.
+    let pipe_idx = crate::ipc::alloc_pipe();
+    if pipe_idx == usize::MAX { return u64::MAX; }
 
     fds[fd_r] = crate::task::scheduler::FileDesc { active: true, kind: FD_PIPE_READ,  name: [0; 28], pos: pipe_idx };
     fds[fd_w] = crate::task::scheduler::FileDesc { active: true, kind: FD_PIPE_WRITE, name: [0; 28], pos: pipe_idx };

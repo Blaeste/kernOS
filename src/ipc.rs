@@ -13,7 +13,7 @@
       reader fd  ←  [data: 256 o, read_pos]
 
     Non-bloquant : si le buffer est vide, read renvoie 0.
-    Si writers = 0 et buffer vide, le pipe est libéré.
+    Le slot est rendu quand les DEUX extrémités sont fermées.
 
     UTILISATION DEPUIS USER
     ───────────────────────
@@ -29,6 +29,9 @@
 */
 
 use core::ptr::{addr_of, addr_of_mut};
+
+use crate::klib::sync::SpinLock;
+use crate::task::scheduler::FileDesc;
 
 
 // ── Types de fd ───────────────────────────────────────────────────────────
@@ -58,8 +61,13 @@ pub struct Pipe {
     pub write_pos:  usize,
     pub len:        usize,                  // octets disponibles en lecture
     pub writers:    u8,                     // fd write encore ouverts (0 = EOF côté reader)
+    pub readers:    u8,                     // fd read encore ouverts
     pub active:     bool,
 }
+
+/// Deux process peuvent appeler pipe() en même temps : sans verrou, le timer peut
+/// tomber entre « ce slot est libre » et « je le prends », et le donner aux deux.
+static PIPE_LOCK: SpinLock = SpinLock::new();
 
 pub static mut PIPES: [Pipe; MAX_PIPES] = [const { Pipe {
 
@@ -68,6 +76,7 @@ pub static mut PIPES: [Pipe; MAX_PIPES] = [const { Pipe {
     write_pos:      0,
     len:            0,
     writers:        0,
+    readers:        0,
     active:         false,
 } }; MAX_PIPES];
 
@@ -77,7 +86,7 @@ pub static mut PIPES: [Pipe; MAX_PIPES] = [const { Pipe {
 /// Aloue un slot pipe libre. Retourne l'index ou usize::MAX si table pleine.
 pub fn alloc_pipe() -> usize {
 
-    unsafe {
+    PIPE_LOCK.with(|| unsafe {
         for i in 0..MAX_PIPES {
 
             if !(*addr_of!(PIPES))[i].active {
@@ -88,13 +97,14 @@ pub fn alloc_pipe() -> usize {
                     write_pos:  0,
                     len:        0,
                     writers:    1,
+                    readers:    1,
                     active:     true,
                 };
                 return i;
             }
         }
         usize::MAX
-    }
+    })
 }
 
 /// Ecrit 'data' dans le pipe. Retourne les octets écrits (0 si buffer plein).
@@ -102,7 +112,7 @@ pub fn pipe_write(idx: usize, data: &[u8]) -> usize {
 
     unsafe {
         let p = &mut (*addr_of_mut!(PIPES))[idx];
-        if !p.active { return 0; }
+        if p.readers == 0 { return 0; }     // plus personne pour lire
 
         let mut n = 0usize;
 
@@ -139,18 +149,21 @@ pub fn pipe_read(idx: usize, out: &mut [u8]) -> usize {
     }
 }
 
-/// Ferme l'extrémité écriture. Libère le pipe si plus de writer ni de données.
-pub fn pipe_close_write(idx: usize) {
+/// Ferme un fd quel que soit son type. Utilisé par close() ET à la mort du
+/// process : c'est le seul endroit qui rend les pipes.
+///
+/// Le slot n'est libéré que quand les DEUX extrémités sont fermées. Sinon un
+/// fd resté ouvert pointerait sur un slot recyclé, donc sur le pipe d'un
+/// autre process (et les données pas encore lues seraient perdues).
+pub fn close_fd(fd: &mut FileDesc) {
 
-    unsafe {
-        let p = &mut (*addr_of_mut!(PIPES))[idx];
-        if p.writers > 0 { p.writers -= 1; }
-        if p.writers == 0 { p.active = false; }
+    if fd.active && fd.kind != FD_KFS {
+
+        PIPE_LOCK.with(|| unsafe {
+            let p = &mut (*addr_of_mut!(PIPES))[fd.pos];
+            if fd.kind == FD_PIPE_WRITE { p.writers -= 1; } else { p.readers -= 1; }
+            if p.writers == 0 && p.readers == 0 { p.active = false; }
+        });
     }
-}
-
-/// Ferme l'extrémité lecture. libère le pipe immédiatement.
-pub fn pipe_close_read(idx: usize) {
-
-    unsafe { (*addr_of_mut!(PIPES))[idx].active = false; }
+    fd.active = false;
 }

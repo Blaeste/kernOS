@@ -193,39 +193,78 @@ pub fn schedule(old_rsp: u64) -> u64 {
     }
 }
 
-/// Termine la tâche courante
-pub fn task_exit() {
+
+/// Rend tout ce que possède la tâche `idx`, puis libère son slot.
+///
+/// Point de passage UNIQUE de toutes les fins de process : exit, kill, crash.
+///
+/// ⚠️ Deux conditions à l'appel :
+///   - interruptions coupées (une IRQ pourrait réallouer frames ou slot en cours de route)
+///   - le CR3 de `idx` n'est PAS le CR3 actif (on rend ses tables à l'allocateur)
+unsafe fn release_task(idx: usize) {
     unsafe {
-        let cur = *addr_of!(CURRENT);
+        let tasks = &mut *addr_of_mut!(TASKS);
 
-        // Reveille toute tâche bloquée sur ce pid
-        for i in 0..MAX_TASKS {
-
-            if (*addr_of!(TASKS))[i].waiting_for == cur {
-
-                (*addr_of_mut!(TASKS))[i].waiting_for = usize::MAX;
-            }
+        // 1. Réveille les tâches bloquées dans wait(idx)
+        for t in tasks.iter_mut() {
+            if t.waiting_for == idx { t.waiting_for = usize::MAX; }
         }
 
-        // Si la tâche qui meurt attendait stdin, libère le clavier
-        // (sinon il resterait routé vers le stdin d'un process mort).
-        if crate::io::stdin::WAITING_TASK == cur {
+        // 2. Rend le clavier s'il était routé vers cette tâche
+        if crate::io::stdin::WAITING_TASK == idx {
             crate::io::stdin::WAITING_TASK = usize::MAX;
         }
+        tasks[idx].stdin_wait = false;
+        tasks[idx].waiting_for = usize::MAX;
 
-        // Libère les frames du process (sauf le kernel qui partage le boot CR3).
-        // Sûr ici : aucune allocation entre free_cr3() et le int 0x20 qui
-        // bascule sur le CR3 kernel, donc les frames libérés ne sont pas réutilisés
-        // tant qu'ils sont encore l'espace d'adressage actif.
-        let dying_cr3 = (*addr_of!(TASKS))[cur].cr3;
+        // 3. Ferme les fd oubliés (c'est ce qui rend les pipes)
+        for fd in tasks[idx].fds.iter_mut() { crate::ipc::close_fd(fd); }
+
+        // 4. Libère l'espace d'adressage, sauf si c'est celui du kernel
+        let cr3 = tasks[idx].cr3;
+        if cr3 != 0 && cr3 != tasks[0].cr3 { crate::mem::paging::free_cr3(cr3); }
+        tasks[idx].cr3 = 0;
+
+        // 5. En dernier : le slot devient réutilisable
+        tasks[idx].active = false;
+    }
+}
+
+
+/// Termine la tâche courante. Ne revient jamais.
+pub fn task_exit() -> ! {
+    unsafe {
+        // Coupées jusqu'au switch : on est encore sur la pile kernel du slot
+        // qu'on libère, personne ne doit le réattribuer avant qu'on l'ait quitté.
+        core::arch::asm!("cli", options(nostack));
+
+        // Quitte l'espace d'adressage mourant AVANT de le libérer.
+        // Sûr : le code et les piles kernel sont mappés dans tous les CR3.
         let kernel_cr3 = (*addr_of!(TASKS))[0].cr3;
-        if dying_cr3 != 0 && dying_cr3 != kernel_cr3 {
-            crate::mem::paging::free_cr3(dying_cr3);
-        }
+        core::arch::asm!("mov cr3, {}", in(reg) kernel_cr3, options(nostack));
 
-        (*addr_of_mut!(TASKS))[cur].active = false;
-        // Force un reschedule immédiat
+        release_task(*addr_of!(CURRENT));
+
+        // Un int logiciel passe même avec IF=0
         core::arch::asm!("int 0x20", options(nostack));
     }
     loop {} // jamais atteint
+}
+
+
+/// Tue la tâche `idx`. Retourne false si le slot est vide ou si c'est le kernel.
+pub fn task_kill(idx: usize) -> bool {
+
+    // Tâche 0 = le kernel : la seule toujours exécutable, le scheduler en dépend.
+    if idx == 0 || idx >= MAX_TASKS { return false; }
+
+    unsafe {
+        if idx == *addr_of!(CURRENT) { task_exit(); }
+
+        core::arch::asm!("cli", options(nostack));
+        let alive = (*addr_of!(TASKS))[idx].active;
+        if alive { release_task(idx); }
+        core::arch::asm!("sti", options(nostack));  // appelée depuis un syscall : IF était à 1
+        alive
+    }
 }
