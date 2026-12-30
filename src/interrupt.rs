@@ -118,16 +118,7 @@ impl Idt {
 	}
 }
 
-// Numéros des exceptions CPU (définis par Intel, immuables)
-pub const DIVIDE_ERROR:		u8 = 0;		// division par zéro
-pub const DEBUG:			u8 = 1;		// point d'arrêt debug
-pub const NMI:				u8 = 2;		// interruption non-maskable (erreur matérielle grave)
-pub const BREAKPOINT:		u8 = 3;		// instruction int3
-pub const OVERFLOW:			u8 = 4;		// dépassement arithmétique
-pub const BOUND_RANGE:		u8 = 5;		// accès hors bornes
-pub const INVALID_OPCODE:	u8 = 6;		// instruction inconnue du CPU
-pub const DOUBLE_FAULT:		u8 = 8;		// deux exceptions en même temps - fatal
-pub const GENERAL_PROTECT:	u8 = 13;	// violation de protection mémoire
+// Numéros des exceptions CPU : voir la table exceptions! plus bas
 pub const PAGE_FAULT:		u8 = 14;	// accès mémoire invalide
 
 // Numéros IRQ dans l'IDT (après PIC : 32 + numéro IRQ)
@@ -137,96 +128,41 @@ pub const IRQ_CASCADE:		u8 = 34;	// IRQ2 - liaison PIC esclave
 pub const IRQ_MOUSE:		u8 = 44;	// IRQ12 - souris
 pub const INT_SYSCALL:		u8 = 0x80;	// interrupt syscall
 
-// Handlers - Le CPU saute ici en cas d'exception
-// unsafe extern "C" : Le CPU appelle ces fonctions directement, pas Rust
-pub unsafe extern "C" fn handler_divide_error() {
+
+/// Point d'arrivée UNIQUE de toutes les exceptions CPU.
+///
+/// `cs` vient de la frame iretq : ses 2 bits bas donnent le ring du code fautif.
+///   - ring 3 → seul le process est en cause : on le termine, le kernel continue
+///   - ring 0 → bug du kernel : on garde la trace à l'écran et la tâche se fige
+extern "C" fn exception_inner(vec: u64, error: u64, rip: u64, cs: u64) -> ! {
+	let cr2: u64;
+	unsafe { asm!("mov {}, cr2", out(reg) cr2, options(nostack)); }
+
+	crate::klib::debug::dbg_str("!!! "); crate::klib::debug::dbg_str(exception_name(vec));
+	crate::klib::debug::dbg_str(" RIP="); crate::klib::debug::dbg_hex(rip);
+	crate::klib::debug::dbg_str(" ERR="); crate::klib::debug::dbg_hex(error);
+	crate::klib::debug::dbg_str(" CR2="); crate::klib::debug::dbg_hex(cr2);
+	crate::klib::debug::dbg_ln("");
+
 	crate::io::framebuffer::PRINT_LOCK.force_unlock();
-	unsafe { core::arch::asm!("sti", options(nostack)); }
-	println!("EXCEPTION: Division par zero !");
+	println!("=== {} ===", exception_name(vec));
+	println!(" RIP: 0x{:X} Error: 0x{:X}", rip, error);
+	if vec == PAGE_FAULT as u64 {
+		println!(" CR2: 0x{:X} ({}, page {})", cr2,
+				if error & 2 != 0 { "ecriture" } else { "lecture" },
+				if error & 1 != 0 { "protegee" } else { "non presente" });
+	}
+
+	if cs & 3 == 3 {
+		println!(" -> process {} termine", unsafe { *core::ptr::addr_of!(crate::task::scheduler::CURRENT) });
+		crate::task::scheduler::task_exit();
+	}
+
+	println!(" -> faute dans le KERNEL");
+	unsafe { asm!("sti", options(nostack)); }
 	loop {}
 }
 
-pub unsafe extern "C" fn handler_debug() {
-	crate::io::framebuffer::PRINT_LOCK.force_unlock();
-	unsafe { core::arch::asm!("sti", options(nostack)); }
-	println!("EXCEPTION: Debug !");
-	loop {}
-}
-
-pub unsafe extern "C" fn handler_nmi() {
-	crate::io::framebuffer::PRINT_LOCK.force_unlock();
-	unsafe { core::arch::asm!("sti", options(nostack)); }
-	println!("EXCEPTION: NMI -  erreur matériel grave !");
-	loop {}
-}
-
-pub unsafe extern "C" fn handler_breakpoint() {
-	crate::io::framebuffer::PRINT_LOCK.force_unlock();
-	unsafe { core::arch::asm!("sti", options(nostack)); }
-	println!("EXCEPTION: Breakpoint !");
-	// pas de loop{} — on continue l'exécution après un breakpoint
-}
-
-pub unsafe extern "C" fn handler_overflow() {
-	crate::io::framebuffer::PRINT_LOCK.force_unlock();
-	unsafe { core::arch::asm!("sti", options(nostack)); }
-	println!("EXCEPTION: Overflow !");
-	loop {}
-}
-
-pub unsafe extern "C" fn handler_bound_range() {
-	crate::io::framebuffer::PRINT_LOCK.force_unlock();
-	unsafe { core::arch::asm!("sti", options(nostack)); }
-	println!("EXCEPTION: Bound Range - acces hors bornes !");
-	loop {}
-}
-
-pub unsafe extern "C" fn handler_invalid_opcode() {
-	crate::io::framebuffer::PRINT_LOCK.force_unlock();
-	unsafe { core::arch::asm!("sti", options(nostack)); }
-	println!("EXCEPTION: Instruction invalide !");
-	loop {}
-}
-
-pub unsafe extern "C" fn handler_double_fault() {
-	crate::io::framebuffer::PRINT_LOCK.force_unlock();
-	unsafe { core::arch::asm!("sti", options(nostack)); }
-	println!("EXCEPTION: Double Fault — kernel mort !");
-	loop {}
-}
-
-pub extern "C" fn gpf_inner(error: u64, rip: u64) {
-
-	crate::klib::debug::dbg_ln("!!! GPF !!!");
-    crate::klib::debug::dbg_str("RIP="); crate::klib::debug::dbg_hex(rip);
-    crate::klib::debug::dbg_str(" ERR="); crate::klib::debug::dbg_hex(error);
-    crate::klib::debug::dbg_ln("");
-
-	crate::io::framebuffer::PRINT_LOCK.force_unlock();
-	unsafe { core::arch::asm!("sti", options(nostack)); }
-    println!("=== GENERAL PROTECTION FAULT ===");
-    println!("  RIP:   0x{:X}", rip);
-    println!("  Error: 0x{:X}", error);
-    loop {}
-}
-pub extern "C" fn page_fault_inner(error: u64, rip: u64, cr2: u64) {
-
-	crate::klib::debug::dbg_ln("!!! PAGE FAULT !!!");
-    crate::klib::debug::dbg_str("RIP="); crate::klib::debug::dbg_hex(rip);
-    crate::klib::debug::dbg_str(" CR2="); crate::klib::debug::dbg_hex(cr2);
-    crate::klib::debug::dbg_ln("");
-
-	crate::io::framebuffer::PRINT_LOCK.force_unlock();
-	unsafe { core::arch::asm!("sti", options(nostack)); }
-    println!("=== PAGE FAULT ===");
-    println!("  RIP:   0x{:X}", rip);
-    println!("  CR2:   0x{:X}", cr2);
-    println!("  Error: 0x{:X}", error);
-    if error & 1 == 0 { println!("  -> page non presente"); }
-    if error & 2 != 0 { println!("  -> ecriture"); } else { println!("  -> lecture"); }
-    if error & 4 != 0 { println!("  -> depuis ring 3"); }
-    loop {}
-}
 
 // ── Vrais handlers (appelés depuis les stubs) ──
 pub extern "C" fn irq_timer_inner(rsp: u64) -> u64 {
@@ -371,43 +307,70 @@ pub unsafe extern "C" fn syscall_stub() {
     );
 }
 
-#[unsafe(naked)]
-pub unsafe extern "C" fn page_fault_stub() {
-    naked_asm!(
-		"cld",				// DF vient du ring 3 : à 1, les rep movs du kernel iraient à reculons
-        "pop rdi",          // error code (poussé par le CPU)
-        "mov rsi, [rsp]",   // RIP (dans le frame iretq)
-        "mov rdx, cr2",     // adresse fautive
-        "call {f}",
-        f = sym page_fault_inner,
-    );
+/// À partir d'UNE table, génère pour chaque exception son stub, son nom et son
+/// inscription dans l'IDT.
+///
+/// Le CPU n'empile un code d'erreur que pour certaines exceptions. Pour les
+/// autres le stub empile un 0 : la pile a toujours la même forme, et RSP reste
+/// aligné sur 16 au moment du call.
+///
+///   [rsp] = erreur   [rsp+8] = RIP   [rsp+16] = CS
+macro_rules! exceptions {
+	($( $vec:literal $stub:ident $push:literal $name:literal )*) => {
+		$(
+			#[unsafe(naked)]
+			unsafe extern "C" fn $stub() {
+				naked_asm!(
+					"cld",
+					$push,
+					"mov rdi, {v}",
+					"mov rsi, [rsp]",
+					"mov rdx, [rsp + 8]",
+					"mov rcx, [rsp + 16]",
+					"call {f}",
+					v = const $vec,
+					f = sym exception_inner,
+				);
+			}
+		)*
+
+		fn exception_name(vec: u64) -> &'static str {
+			match vec { $( $vec => $name, )* _ => "Exception inconnue" }
+		}
+
+		fn init_exceptions(idt: &mut Idt) {
+			$( idt.set_handler($vec, $stub); )*
+		}
+	};
 }
 
-#[unsafe(naked)]
-pub unsafe extern "C" fn gpf_stub() {
-    naked_asm!(
-		"cld",				// DF vient du ring 3 : à 1, les rep movs du kernel iraient à reculons
-        "pop rdi",          // error code
-        "mov rsi, [rsp]",   // RIP
-        "call {f}",
-        f = sym gpf_inner,
-    );
+
+// "push 0" = le CPU n'empile pas de code d'erreur    "" = il en empile un
+exceptions! {
+	0	exc_divide		"push 0"	"Division par zero"
+	1	exc_debug		"push 0"	"Debug"
+	2	exc_nmi			"push 0"	"NMI"
+	3	exc_breakpoint	"push 0"	"Breakpoint"
+	4	exc_overflow	"push 0"	"Overflow"
+	5	exc_bound		"push 0"	"Bound Range"
+	6	exc_opcode		"push 0"	"Instruction invalide"
+	7	exc_fpu			"push 0"	"FPU indisponible"
+	8	exc_double		""			"Double Fault"
+	10	exc_tss			""			"TSS invalide"
+	11	exc_segment		""			"Segment absent"
+	12	exc_stack		""			"Stack Fault"
+	13	exc_gpf			""			"General Protection Fault"
+	14	exc_page		""			"Page Fault"
+	16	exc_x87			"push 0"	"Erreur FPU"
+	17	exc_align		""			"Alignement"
+	19	exc_simd		"push 0"	"Erreur SIMD"
 }
 
 // Initialise l'IDT avec tous les handlers
 pub fn init() {
 	unsafe {
 		let idt = core::ptr::addr_of_mut!(IDT);
-		(*idt).set_handler(DIVIDE_ERROR,		handler_divide_error);
-		(*idt).set_handler(DEBUG,				handler_debug);
-		(*idt).set_handler(NMI,					handler_nmi);
-		(*idt).set_handler(BREAKPOINT,			handler_breakpoint);
-		(*idt).set_handler(OVERFLOW,			handler_overflow);
-		(*idt).set_handler(BOUND_RANGE,			handler_bound_range);
-		(*idt).set_handler(INVALID_OPCODE,		handler_invalid_opcode);
-		(*idt).set_handler(DOUBLE_FAULT,		handler_double_fault);
-		(*idt).set_handler(GENERAL_PROTECT,  	gpf_stub);
-		(*idt).set_handler(PAGE_FAULT,       	page_fault_stub);
+		init_exceptions(&mut *idt);
 		(*idt).set_handler(IRQ_TIMER,   		irq_timer_stub);
 		(*idt).set_handler(IRQ_KEYBOARD, 		irq_keyboard_stub);
 		(*idt).set_handler(IRQ_CASCADE, 		irq_cascade_stub);
