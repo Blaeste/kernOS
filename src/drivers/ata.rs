@@ -13,6 +13,12 @@ const STATUS_DRQ:			u8 = 0x08;		// pret a transferer des donnees
 
 use core::arch::asm;
 
+use crate::klib::sync::SpinLock;
+
+/// Un transfert = 1 commande + 256 mots, à ne jamais entrelacer avec un autre.
+/// Le shell (IRQ clavier) et les syscalls (préemptibles) passent tous par ici.
+static ATA_LOCK: SpinLock = SpinLock::new();
+
 unsafe fn inb(port: u16) -> u8 {
 	let v: u8;
 	unsafe { asm!("in al, dx", out("al") v, in("dx") port, options(nostack)); }
@@ -47,7 +53,7 @@ unsafe fn wait_drq() {
 /// lba = adresse logique du secteur (commence à 0)
 /// buf = tableau de 256 u16 (512 octets)
 pub fn read_sector(lba: u32, buf: &mut [u16; 256]) {
-	unsafe {
+	ATA_LOCK.with(|| unsafe {
 		wait_ready();
 
 		// Configure le drive : master, LBA mode, bits 24-27
@@ -66,12 +72,12 @@ pub fn read_sector(lba: u32, buf: &mut [u16; 256]) {
 			buf[i] = inw(ATA_DATA);
 			i += 1;
 		}
-	}
+	})
 }
 
 /// Ecrit un secteur de 512 octets sur le disque
 pub fn write_sector(lba: u32, buf: &[u16; 256]) {
-	unsafe {
+	ATA_LOCK.with(|| unsafe {
 		wait_ready();
 
 		// Configure le drive : master, LBA mode, bits 24-27
@@ -89,5 +95,5 @@ pub fn write_sector(lba: u32, buf: &[u16; 256]) {
 			outw(ATA_DATA, buf[i]);
 			i +=1;
 		}
-	}
+	})
 }

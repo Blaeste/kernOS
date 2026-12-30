@@ -246,9 +246,12 @@ pub extern "C" fn irq_cascade_inner() {
 }
 
 pub extern "C" fn irq_mouse_inner() {
+	// Bit 0 = octet prêt, bit 5 = il vient de la souris. Au boot, une IRQ12 arrive
+	// port vide : lire 0x60 rendrait un vieil octet, pris pour un début de paquet.
+	let ready = unsafe { pic::inb(0x64) } & 0x21 == 0x21;
     let byte = unsafe { pic::inb(0x60) };
 	unsafe { pic::eoi(12); }
-	mouse::on_irq(byte);
+	if ready { mouse::on_irq(byte); }
 }
 
 pub extern "C" fn syscall_inner(num: u64, a1: u64, a2: u64, a3: u64) -> u64 {
@@ -259,6 +262,7 @@ pub extern "C" fn syscall_inner(num: u64, a1: u64, a2: u64, a3: u64) -> u64 {
 #[unsafe(naked)]
 pub unsafe extern "C" fn irq_timer_stub() {
     naked_asm!(
+		"cld",				// DF vient du ring 3 : à 1, les rep movs du kernel iraient à reculons
 		// Sauvegarde les 15 registres sur la pile de la tache courante
         "push rax","push rbx","push rcx","push rdx",
         "push rsi","push rdi","push rbp",
@@ -290,6 +294,7 @@ pub unsafe extern "C" fn irq_timer_stub() {
 #[unsafe(naked)]
 pub unsafe extern "C" fn irq_keyboard_stub() {
     naked_asm!(
+		"cld",				// DF vient du ring 3 : à 1, les rep movs du kernel iraient à reculons
         "push rax","push rbx","push rcx","push rdx",
         "push rsi","push rdi","push rbp",
         "push r8","push r9","push r10","push r11",
@@ -307,6 +312,7 @@ pub unsafe extern "C" fn irq_keyboard_stub() {
 #[unsafe(naked)]
 pub unsafe extern "C" fn irq_cascade_stub() {
     naked_asm!(
+		"cld",				// DF vient du ring 3 : à 1, les rep movs du kernel iraient à reculons
         "push rax","push rbx","push rcx","push rdx",
         "push rsi","push rdi","push rbp",
         "push r8","push r9","push r10","push r11",
@@ -324,6 +330,7 @@ pub unsafe extern "C" fn irq_cascade_stub() {
 #[unsafe(naked)]
 pub unsafe extern "C" fn irq_mouse_stub() {
     naked_asm!(
+		"cld",				// DF vient du ring 3 : à 1, les rep movs du kernel iraient à reculons
         "push rax","push rbx","push rcx","push rdx",
         "push rsi","push rdi","push rbp",
         "push r8","push r9","push r10","push r11",
@@ -341,6 +348,7 @@ pub unsafe extern "C" fn irq_mouse_stub() {
 #[unsafe(naked)]
 pub unsafe extern "C" fn syscall_stub() {
  	naked_asm!(
+		"cld",				// DF vient du ring 3 : à 1, les rep movs du kernel iraient à reculons
         "push rax","push rbx","push rcx","push rdx",
         "push rsi","push rdi","push rbp",
         "push r8","push r9","push r10","push r11",
@@ -366,6 +374,7 @@ pub unsafe extern "C" fn syscall_stub() {
 #[unsafe(naked)]
 pub unsafe extern "C" fn page_fault_stub() {
     naked_asm!(
+		"cld",				// DF vient du ring 3 : à 1, les rep movs du kernel iraient à reculons
         "pop rdi",          // error code (poussé par le CPU)
         "mov rsi, [rsp]",   // RIP (dans le frame iretq)
         "mov rdx, cr2",     // adresse fautive
@@ -377,6 +386,7 @@ pub unsafe extern "C" fn page_fault_stub() {
 #[unsafe(naked)]
 pub unsafe extern "C" fn gpf_stub() {
     naked_asm!(
+		"cld",				// DF vient du ring 3 : à 1, les rep movs du kernel iraient à reculons
         "pop rdi",          // error code
         "mov rsi, [rsp]",   // RIP
         "call {f}",
