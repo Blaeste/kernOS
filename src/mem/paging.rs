@@ -526,6 +526,24 @@ pub fn translate_in(cr3: u64, virt: u64) -> Option<u64> {
     Some((pt[i1] & ADDR_MASK) + (virt & 0xFFF))
 }
 
+
+/// Vrai si le ring 3 a le droit d'accéder à la page `virt` dans ce CR3.
+///
+/// Le CPU exige les bits à CHAQUE niveau : on fait la même descente que lui.
+pub fn is_user_page(cr3: u64, virt: u64, write: bool) -> bool {
+    let need = PRESENT | USER | if write { WRITABLE } else { 0 };
+    let mut table = table_at(cr3 & ADDR_MASK);
+
+    for shift in [39, 30, 21, 12] {
+        let entry = table[((virt >> shift) & 0x1FF) as usize];
+        if entry & need != need { return false; }
+        if shift == 12 || entry & HUGE_PAGE != 0 { return true; }   // feuille atteinte
+        table = table_at(entry & ADDR_MASK);
+    }
+    false
+}
+
+
 /// Libère un espace d'adressage isolé créé par new_cr3() (appelé à task_exit).
 ///
 /// Ne libère QUE le sous-arbre usr (PDPT[1] = zone 1-2 Go : PD, PTs, pages),

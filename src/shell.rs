@@ -357,16 +357,18 @@ fn execute(cmd: &[u8]) {
 
     else if eq(name, b"syscalltest") {
         let msg = b"[syscall write] ca marche !\n";
+        let ret: u64;
         unsafe {
             core::arch::asm!(
                 "int 0x80",
-                in("rax") 0u64,                 // SYS_WRITE
+                inlateout("rax") 0u64 => ret,   // SYS_WRITE
                 in("rdi") 1u64,                 // fd=1 stdout
                 in("rsi") msg.as_ptr() as u64,
                 in("rdx") msg.len() as u64,
                 options(nostack)
             );
         }
+        println!("write(pointeur kernel) : {}", if ret == u64::MAX { "refuse, OK" } else { "ACCEPTE, bug !" });
     }
 
     else if eq(name, b"ring3") {

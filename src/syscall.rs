@@ -3,6 +3,7 @@
 use core::ptr::{addr_of, addr_of_mut};
 use crate::klib::string::to_str_or;
 use crate::task::scheduler::{CURRENT, TASKS, MAX_FDS};
+use crate::mem::user;
 use crate::ipc::{FD_KFS, FD_PIPE_READ, FD_PIPE_WRITE};
 
 // ── Numéros de syscall ────────────────────────────────────────────────────
@@ -49,7 +50,7 @@ fn sys_write(fd: u64, buf_ptr: u64, len: u64) -> u64 {
 
     if fd == 1 || fd == 2 {
 
-        let slice = unsafe { core::slice::from_raw_parts(buf_ptr as *const u8, len as usize) };
+        let Some(slice) = user::slice(buf_ptr, len) else { return u64::MAX; };
         let s = to_str_or(slice, "");
 
         if !s.is_empty() { crate::print!("{}", s); }
@@ -66,7 +67,7 @@ fn sys_write(fd: u64, buf_ptr: u64, len: u64) -> u64 {
 
         if fds[idx].active && fds[idx].kind == FD_PIPE_WRITE {
 
-            let slice = unsafe { core::slice::from_raw_parts(buf_ptr as *const u8, len as usize) };
+            let Some(slice) = user::slice(buf_ptr, len) else { return u64::MAX; };
             return crate::ipc::pipe_write(fds[idx].pos, slice) as u64;
         }
     }
@@ -96,9 +97,7 @@ fn sys_yield() -> u64 {
 fn sys_open(path_ptr: u64, path_len: u64) -> u64 {
 
     let len = (path_len as usize).min(28);
-    let name_slice = unsafe {
-        core::slice::from_raw_parts(path_ptr as *const u8, len)
-    };
+    let Some(name_slice) = user::slice(path_ptr, len as u64) else { return u64::MAX; };
 
     // Vérifie que le fichier existe dans KFS avant de réserver un slot
     let mut probe = [0u8; 512];
@@ -146,6 +145,9 @@ fn sys_close(fd: u64) -> u64 {
 /// fd 3..7         : lit depusi KFS à partir de la position courante (fd.pos).
 fn sys_read(fd: u64, buf_ptr: u64, len: u64) -> u64 {
 
+    // Validé une fois pour toutes, avant de bloquer ou de toucher au disque
+    let Some(buf) = user::slice_mut(buf_ptr, len) else { return u64::MAX; };
+
     if fd == 0 {
 
         unsafe {
@@ -166,7 +168,6 @@ fn sys_read(fd: u64, buf_ptr: u64, len: u64) -> u64 {
             (*addr_of_mut!(TASKS))[cur].stdin_wait = false;
             crate::io::stdin::WAITING_TASK = usize::MAX;
 
-            let buf = core::slice::from_raw_parts_mut(buf_ptr as *mut u8, len as usize);
             return crate::io::stdin::read(buf) as u64;
         }
     }
@@ -184,7 +185,6 @@ fn sys_read(fd: u64, buf_ptr: u64, len: u64) -> u64 {
     match kind {
 
         FD_PIPE_READ => {
-            let buf = unsafe { core::slice::from_raw_parts_mut(buf_ptr as *mut u8, len as usize) };
             crate::ipc::pipe_read(pos, buf) as u64
         }
         FD_KFS => {
@@ -196,8 +196,7 @@ fn sys_read(fd: u64, buf_ptr: u64, len: u64) -> u64 {
             // doit jamais servir à indexer kbuf.
             let mut kbuf = [0u8; 512];
 
-            let want = len as usize;
-            let dst  = unsafe { core::slice::from_raw_parts_mut(buf_ptr as *mut u8, want) };
+            let want = buf.len();
 
             // Le tampon fait 512 o alors que l'appelant peut demander plus :
             // on boucle bloc par bloc jusqu'à remplir sa demande ou toucher
@@ -211,7 +210,7 @@ fn sys_read(fd: u64, buf_ptr: u64, len: u64) -> u64 {
 
                 if n == 0 { break; }                    // fin de fichier
 
-                dst[total..total + n].copy_from_slice(&kbuf[..n]);
+                buf[total..total + n].copy_from_slice(&kbuf[..n]);
                 total += n;
             }
 
