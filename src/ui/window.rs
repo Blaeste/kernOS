@@ -396,7 +396,7 @@ pub fn redraw_writer_if_visible() {
         let max_c = crate::io::framebuffer::TEXT_MAX_COLS as u32;
         let max_r = crate::io::framebuffer::TEXT_MAX_ROWS as u32;
         if mc > max_c { mc = max_c; }
-        if mr > max_r { mc = max_r; }
+        if mr > max_r { mr = max_r; }
 
         // Le text_buff est aligné en bas : buf_row = (TEXT_MAX_ROWs - max_rows) + row.
         // Quand la hauteur visible (max_rows) change au resize, on décale la ligne

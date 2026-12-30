@@ -148,6 +148,7 @@ fn execute(cmd: &[u8]) {
             "  frames      - affiche les frames libres\n",
             "  pgtest      - teste la pagination\n",
             "  tasks       - affiche les taches actives\n",
+            "  kill n      - tue la tache n (voir tasks)\n",
             "  ls          - liste les fichiers\n",
             "  cat         - affiche un fichier (cat nom)\n",
             "  write       - cree un fichier (write nom contenu)\n",
@@ -257,6 +258,14 @@ fn execute(cmd: &[u8]) {
                 let marker = if i == current { " <-" } else { "" };
                 println!(" [{}] active{}", i, marker);
             }
+        }
+    }
+
+    else if eq(name, b"kill") {
+        // Un seul chiffre suffit : il n'y a que MAX_TASKS = 8 slots.
+        match args {
+            [d @ b'1'..=b'9'] if crate::task::scheduler::task_kill((d - b'0') as usize) => println!("tache {} tuee", *d as char),
+            _ => println!("usage: kill <n> (n = une tache active, sauf 0)"),
         }
     }
 
