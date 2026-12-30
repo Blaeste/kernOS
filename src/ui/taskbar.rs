@@ -15,7 +15,6 @@
 
 use crate::io::framebuffer::{fill_rect, draw_string};
 use crate::klib::string::{to_str, to_str_or, pad2};
-use core::ptr::addr_of;
 
 use crate::ui::theme::*;
 
@@ -28,14 +27,14 @@ const LAUNCH_W:         u32 = 96;
 /// Dessine la taskbar en bas de l'écran
 pub fn draw() {
     unsafe {
-        let sw = *addr_of!(crate::io::framebuffer::FB_WIDTH);
-        let sh = *addr_of!(crate::io::framebuffer::FB_HEIGHT);
+        let sw = crate::io::framebuffer::FB_WIDTH;
+        let sh = crate::io::framebuffer::FB_HEIGHT;
 
         // Fond
         fill_rect(0, sh - TASKBAR_H, sw, TASKBAR_H, TASKBAR_BG);
 
         // Un bouton par fenetre
-        let count = *addr_of!(crate::ui::window::WINDOW_COUNT);
+        let count = crate::ui::window::WINDOW_COUNT;
         let mut i  = 0;
         while i < count {
             let win = &crate::ui::window::WINDOWS[i];
@@ -78,10 +77,10 @@ pub fn draw() {
 /// Retourne true si le clic était dans la taskbar
 pub fn on_click(mx: i32, my: i32) -> bool {
     unsafe {
-        let sh = *addr_of!(crate::io::framebuffer::FB_HEIGHT);
+        let sh = crate::io::framebuffer::FB_HEIGHT;
         if my < (sh - TASKBAR_H) as i32 { return false; }
 
-        let sw = *addr_of!(crate::io::framebuffer::FB_WIDTH);
+        let sw = crate::io::framebuffer::FB_WIDTH;
         // Bouton launcher ; lance l'ELF hello
         let launch_x = (sw - 156) as i32;
         let launch_y = (sh - TASKBAR_H + (TASKBAR_H - BTN_H) / 2) as i32;
@@ -91,7 +90,7 @@ pub fn on_click(mx: i32, my: i32) -> bool {
             return false;
         }
 
-        let count = *addr_of!(crate::ui::window::WINDOW_COUNT);
+        let count = crate::ui::window::WINDOW_COUNT;
         let mut i  = 0;
         while i < count {
             let btn_x = (BTN_MARGIN + i as u32 * (BTN_W + BTN_MARGIN)) as i32;

@@ -172,7 +172,7 @@ pub fn on_mouse_down(mx: i32, my: i32) {
 
         // Clic dans la taskbar : géré par taskbar::on_click. On ne defocus pas
         // ici -> évite un redraw plein écran inutile à chaque clic sur la barre.
-        let sh_tb = *addr_of!(crate::io::framebuffer::FB_HEIGHT) as i32;
+        let sh_tb = crate::io::framebuffer::FB_HEIGHT as i32;
         if my >= sh_tb - crate::ui::taskbar::TASKBAR_H as i32 { return; }
 
         // Parcourir les fenêtre de la plsu haute (dernière) à la plus basse
@@ -208,10 +208,10 @@ pub fn on_mouse_down(mx: i32, my: i32) {
                     DRAGGING = true;
                     RESIZE_MOD = true;
                     DRAG_WIN = idx;
-                    *addr_of_mut!(OLD_WIN_X) = WINDOWS[idx].x;
-                    *addr_of_mut!(OLD_WIN_Y) = WINDOWS[idx].y;
-                    *addr_of_mut!(OLD_WIN_W) = WINDOWS[idx].w;
-                    *addr_of_mut!(OLD_WIN_H) = WINDOWS[idx].h;
+                    OLD_WIN_X = WINDOWS[idx].x;
+                    OLD_WIN_Y = WINDOWS[idx].y;
+                    OLD_WIN_W = WINDOWS[idx].w;
+                    OLD_WIN_H = WINDOWS[idx].h;
                     bring_to_front(idx);
                     FOCUSED_WIN = idx;
                     NEEDS_REDRAW = true;
@@ -222,10 +222,10 @@ pub fn on_mouse_down(mx: i32, my: i32) {
             if mx >= wx && mx < wx + ww && my >= wy && my < wy + TITLE_H as i32 + BORDER as i32 {
                 DRAGGING = true;
                 DRAG_WIN = idx;
-                *addr_of_mut!(OLD_WIN_X) = WINDOWS[idx].x;
-                *addr_of_mut!(OLD_WIN_Y) = WINDOWS[idx].y;
-                *addr_of_mut!(OLD_WIN_W) = WINDOWS[idx].w;
-                *addr_of_mut!(OLD_WIN_H) = WINDOWS[idx].h;
+                OLD_WIN_X = WINDOWS[idx].x;
+                OLD_WIN_Y = WINDOWS[idx].y;
+                OLD_WIN_W = WINDOWS[idx].w;
+                OLD_WIN_H = WINDOWS[idx].h;
                 bring_to_front(idx);
                 DRAG_OFFSET_X = mx - wx;
                 DRAG_OFFSET_Y = my - wy;
@@ -262,8 +262,8 @@ pub fn on_mouse_move(mx: i32, my: i32) {
 
             let wx = WINDOWS[DRAG_WIN].x as i32;
             let wy = WINDOWS[DRAG_WIN].y as i32;
-            let sw = *addr_of!(crate::io::framebuffer::FB_WIDTH) as i32;
-            let sh = *addr_of!(crate::io::framebuffer::FB_HEIGHT) as i32;
+            let sw = crate::io::framebuffer::FB_WIDTH as i32;
+            let sh = crate::io::framebuffer::FB_HEIGHT as i32;
             let taskbar_h = crate::ui::taskbar::TASKBAR_H as i32;
 
             let mut new_w = mx - wx;
@@ -282,8 +282,8 @@ pub fn on_mouse_move(mx: i32, my: i32) {
         let mut new_x = mx - DRAG_OFFSET_X;
         let mut new_y = my - DRAG_OFFSET_Y;
 
-        let sw = *addr_of!(crate::io::framebuffer::FB_WIDTH) as i32;
-        let sh = *addr_of!(crate::io::framebuffer::FB_HEIGHT) as i32;
+        let sw = crate::io::framebuffer::FB_WIDTH as i32;
+        let sh = crate::io::framebuffer::FB_HEIGHT as i32;
         let ww = WINDOWS[DRAG_WIN].w as i32;
         let wh = WINDOWS[DRAG_WIN].h as i32;
 
@@ -298,8 +298,8 @@ pub fn on_mouse_move(mx: i32, my: i32) {
         WINDOWS[DRAG_WIN].y = new_y as u32;
 
         // Verrouille la souris sur la fenêtre
-        *addr_of_mut!(crate::drivers::mouse::MOUSE_X) = new_x + DRAG_OFFSET_X;
-        *addr_of_mut!(crate::drivers::mouse::MOUSE_Y) = new_y + DRAG_OFFSET_Y;
+        crate::drivers::mouse::MOUSE_X = new_x + DRAG_OFFSET_X;
+        crate::drivers::mouse::MOUSE_Y = new_y + DRAG_OFFSET_Y;
     }
 }
 
@@ -314,10 +314,10 @@ pub fn erase_dragged_window() {
             crate::ui::theme::DESKTOP_BG,
         );
         // Sauvegarde la position courante comme "ancienne" pour le prochain appel
-        *addr_of_mut!(OLD_WIN_X) = WINDOWS[DRAG_WIN].x;
-        *addr_of_mut!(OLD_WIN_Y) = WINDOWS[DRAG_WIN].y;
-        *addr_of_mut!(OLD_WIN_W) = WINDOWS[DRAG_WIN].w;
-        *addr_of_mut!(OLD_WIN_H) = WINDOWS[DRAG_WIN].h;
+        OLD_WIN_X = WINDOWS[DRAG_WIN].x;
+        OLD_WIN_Y = WINDOWS[DRAG_WIN].y;
+        OLD_WIN_W = WINDOWS[DRAG_WIN].w;
+        OLD_WIN_H = WINDOWS[DRAG_WIN].h;
     }
 }
 

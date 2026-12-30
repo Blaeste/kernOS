@@ -64,7 +64,7 @@ pub fn spawn(entry: fn()) {
     let slot = unsafe {
         let mut s = usize::MAX;
         for i in 0..MAX_TASKS {
-            if !(*addr_of!(TASKS))[i].active {
+            if !TASKS[i].active {
                 s = i;
                 break;
             }
@@ -80,7 +80,7 @@ pub fn spawn(entry: fn()) {
     unsafe {
         // Une tâche kernel tourne dans l'espace d'adressage du kernel. Sans ça,
         // cr3 reste à 0 et le stub timer charge CR3=0 → triple fault.
-        let kernel_cr3 = (*addr_of!(TASKS))[0].cr3;
+        let kernel_cr3 = TASKS[0].cr3;
         let task = &mut (*addr_of_mut!(TASKS))[slot];
         task.cr3 = kernel_cr3;
 
@@ -160,8 +160,8 @@ pub fn spawn_ring3(entry: u64, user_stack: u64, cr3: u64) -> bool {
 pub fn schedule(old_rsp: u64) -> u64 {
     unsafe {
         // Sauvegarde le RSP de la tâche courrante
-        let cur = *addr_of!(CURRENT);
-        (*addr_of_mut!(TASKS))[cur].rsp = old_rsp;
+        let cur = CURRENT;
+        TASKS[cur].rsp = old_rsp;
 
         // Round-robin : cherche la prochaine tâche active
         let mut next = cur;
@@ -174,24 +174,24 @@ pub fn schedule(old_rsp: u64) -> u64 {
 
                 // Runnable si : pas en attente OU la tâche attendue a terminé
                 let wf = t.waiting_for;
-                let runnable = (wf == usize::MAX || !(*addr_of!(TASKS))[wf].active) && !t.stdin_wait;
+                let runnable = (wf == usize::MAX || !TASKS[wf].active) && !t.stdin_wait;
                 if runnable { break; }
             }
         }
 
         // Met à jour l'index courant et retourne le RSP de la prochaine tâche
-        *addr_of_mut!(CURRENT) = next;
+        CURRENT = next;
         // Informe le stub quel CR3 charger lors du switch
-        *addr_of_mut!(NEXT_CR3) = (*addr_of!(TASKS))[next].cr3;
+        NEXT_CR3 = TASKS[next].cr3;
 
         // Pile kernel de la prochaine tâche. Le CPU y bascule automatiquement
         // à chaque entrée en ring 0 depuis le ring 3 (IRQ timer ou int 0x80).
         // Sans mise à jour ici, toutes les tâches ring 3 partageraient la pile
         // fixée au boot et écraseraient mutuellement leur contexte sauvegardé
         // (voir gdt::set_kernel_stack).
-        let kstack_top = (*addr_of_mut!(TASKS))[next].stack.as_mut_ptr().add(STACK_SIZE) as u64;
+        let kstack_top = TASKS[next].stack.as_mut_ptr().add(STACK_SIZE) as u64;
         crate::gdt::set_kernel_stack(kstack_top);
-        (*addr_of!(TASKS))[next].rsp
+        TASKS[next].rsp
     }
 }
 
@@ -243,7 +243,7 @@ pub fn task_exit() -> ! {
 
         // Quitte l'espace d'adressage mourant AVANT de le libérer.
         // Sûr : le code et les piles kernel sont mappés dans tous les CR3.
-        let kernel_cr3 = (*addr_of!(TASKS))[0].cr3;
+        let kernel_cr3 = TASKS[0].cr3;
         core::arch::asm!("mov cr3, {}", in(reg) kernel_cr3, options(nostack));
 
         release_task(*addr_of!(CURRENT));
@@ -262,10 +262,10 @@ pub fn task_kill(idx: usize) -> bool {
     if idx == 0 || idx >= MAX_TASKS { return false; }
 
     unsafe {
-        if idx == *addr_of!(CURRENT) { task_exit(); }
+        if idx == CURRENT { task_exit(); }
 
         core::arch::asm!("cli", options(nostack));
-        let alive = (*addr_of!(TASKS))[idx].active;
+        let alive = TASKS[idx].active;
         if alive { release_task(idx); }
         core::arch::asm!("sti", options(nostack));  // appelée depuis un syscall : IF était à 1
         alive

@@ -48,7 +48,6 @@
 */
 
 use core::arch::asm;
-use core::ptr::{addr_of, addr_of_mut};
 
 // ── Sprite du curseur (flèche 12x16) ───────────────────────────────────
 const CURSOR_W: u32 = 12;
@@ -125,14 +124,14 @@ static mut CURSOR_BACKUP:   [u32; 192] = [0; 192];        // sauvegarde des 12×
 // Doit être appelé après init du framebuffer et l'affichage du texte.
 pub fn init_cursor() {
     unsafe {
-        let w = *addr_of!(crate::io::framebuffer::FB_WIDTH) as i32;
-        let h = *addr_of!(crate::io::framebuffer::FB_HEIGHT) as i32;
+        let w = crate::io::framebuffer::FB_WIDTH as i32;
+        let h = crate::io::framebuffer::FB_HEIGHT as i32;
 
-        *addr_of_mut!(MOUSE_X) = w / 2;
-        *addr_of_mut!(MOUSE_Y) = h / 2;
+        MOUSE_X = w / 2;
+        MOUSE_Y = h / 2;
 
-        let mx = *addr_of!(MOUSE_X) as u32;
-        let my = *addr_of!(MOUSE_Y) as u32;
+        let mx = MOUSE_X as u32;
+        let my = MOUSE_Y as u32;
 
         let mut i: u32 = 0;
         while i < CURSOR_H {
@@ -144,8 +143,8 @@ pub fn init_cursor() {
             i += 1;
         }
 
-        *addr_of_mut!(OLD_MOUSE_X) = w / 2;
-        *addr_of_mut!(OLD_MOUSE_Y) = h / 2;
+        OLD_MOUSE_X = w / 2;
+        OLD_MOUSE_Y = h / 2;
     }
 }
 
@@ -174,35 +173,35 @@ pub fn on_irq(byte: u8) {
     if let Some((dx, dy, btn_left, _btn_right)) = result {
         unsafe {
             // Met à jour la position (dy iversé : souris vers le haut = valeur positive, mais écran Y augmente vers le bas)
-            *addr_of_mut!(MOUSE_X) += dx as i32;
-            *addr_of_mut!(MOUSE_Y) -= dy as i32; // inversé !
+            MOUSE_X += dx as i32;
+            MOUSE_Y -= dy as i32; // inversé !
 
             // Clamp : empêche le curseur de sortir de l'écran
-            let w = *addr_of!(crate::io::framebuffer::FB_WIDTH) as i32;
-            let h = *addr_of!(crate::io::framebuffer::FB_HEIGHT) as i32;
+            let w = crate::io::framebuffer::FB_WIDTH as i32;
+            let h = crate::io::framebuffer::FB_HEIGHT as i32;
 
-            let mx = *addr_of!(MOUSE_X);
-            if mx < 0 { *addr_of_mut!(MOUSE_X) = 0; }
-            if mx >= w { *addr_of_mut!(MOUSE_X) = w - 1; }
+            let mx = MOUSE_X;
+            if mx < 0 { MOUSE_X = 0; }
+            if mx >= w { MOUSE_X = w - 1; }
 
-            let my = *addr_of!(MOUSE_Y);
-            if my < 0 { *addr_of_mut!(MOUSE_Y) = 0; }
-            if my >= h { *addr_of_mut!(MOUSE_Y) = h - 1; }
+            let my = MOUSE_Y;
+            if my < 0 { MOUSE_Y = 0; }
+            if my >= h { MOUSE_Y = h - 1; }
 
             // Gestion du drag des fenêtres
-            let mx = *addr_of!(MOUSE_X);
-            let my = *addr_of!(MOUSE_Y);
+            let mx = MOUSE_X;
+            let my = MOUSE_Y;
 
             // Front montant : le bouton vient d'être pressé à CE paquet
-            let prev = *addr_of!(PREV_LEFT);
-            *addr_of_mut!(PREV_LEFT) = btn_left;
+            let prev = PREV_LEFT;
+            PREV_LEFT = btn_left;
             let just_pressed = btn_left && !prev;
 
             // Efface l'ancien curseur avant totu redraw. Sinon, en resize
             // (souris libre) le redraw partiel ne repeint pas la zone du surseur -> fantome.
             
-            let ox = *addr_of!(OLD_MOUSE_X) as u32;
-            let oy = *addr_of!(OLD_MOUSE_Y) as u32;
+            let ox = OLD_MOUSE_X as u32;
+            let oy = OLD_MOUSE_Y as u32;
             crate::io::framebuffer::mark_dirty(ox, oy, CURSOR_W, CURSOR_H);
             let mut i = 0;
 
@@ -245,8 +244,8 @@ pub fn on_irq(byte: u8) {
             }
 
             // Sauvegarde les pixels sous le nouveau curseur
-            let nx = *addr_of!(MOUSE_X) as u32;
-            let ny = *addr_of!(MOUSE_Y) as u32;
+            let nx = MOUSE_X as u32;
+            let ny = MOUSE_Y as u32;
             let mut i: u32 = 0;
             while i < CURSOR_H {
                 let mut j: u32 = 0;
@@ -280,8 +279,8 @@ pub fn on_irq(byte: u8) {
             }
 
             // Sauvegarde la position actuelle
-            *addr_of_mut!(OLD_MOUSE_X) = *addr_of!(MOUSE_X);
-            *addr_of_mut!(OLD_MOUSE_Y) = *addr_of!(MOUSE_Y);
+            OLD_MOUSE_X = MOUSE_X;
+            OLD_MOUSE_Y = MOUSE_Y;
         }
     }
 }

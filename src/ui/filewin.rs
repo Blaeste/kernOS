@@ -3,7 +3,6 @@ use crate::ui::theme::*;
 use crate::klib::string::{to_str, itoa, strlen};
 use crate::klib::mem::memcpy;
 
-use core::ptr::addr_of;
 
 const BORDER:               u32 = 1;
 const TITLE_H:              u32 = 20;
@@ -51,7 +50,7 @@ pub fn on_click(mx: i32, my: i32) {
 pub fn draw() {
     unsafe {
         FILE_COUNT_VIS = 0;
-        let count = *addr_of!(crate::ui::window::WINDOW_COUNT);
+        let count = crate::ui::window::WINDOW_COUNT;
         if FILE_WIN_IDX >= count { return; }
         let win = &crate::ui::window::WINDOWS[FILE_WIN_IDX];
         if !win.visible { return; }

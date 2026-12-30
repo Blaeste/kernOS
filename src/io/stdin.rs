@@ -34,7 +34,7 @@
     Backspace retire le dernier octet du buffer et efface l'echo.
 */
 
-use core::ptr::{addr_of, addr_of_mut};
+use core::ptr::addr_of;
 
 // ── Constantes ────────────────────────────────────────────────────────────
 
@@ -63,9 +63,9 @@ pub static mut WAITING_TASK:	usize = usize::MAX;
 pub fn push(ch: u8) {
 
 	unsafe {
-		if *addr_of!(LEN) < CAP {
+		if LEN < CAP {
 
-			BUF[*addr_of!(WPOS)] = ch;
+			BUF[WPOS] = ch;
 			WPOS = (*addr_of!(WPOS) + 1) % CAP;
 			LEN += 1;
 		}
@@ -77,7 +77,7 @@ pub fn push(ch: u8) {
 pub fn pop_last() -> bool {
 
 	unsafe {
-		if *addr_of!(LEN) > 0 {
+		if LEN > 0 {
 
 			WPOS = (*addr_of!(WPOS) + CAP - 1) % CAP;
 			LEN -= 1;
@@ -109,7 +109,7 @@ pub fn read(dst: &mut [u8]) -> usize {
 pub fn has_line() -> bool {
 
 	unsafe {
-		let len = *addr_of!(LEN);
+		let len = LEN;
 		len == CAP || (0..len).any(|i| BUF[(*addr_of!(RPOS) + i) % CAP] == b'\n')
 	}
 }
@@ -118,9 +118,9 @@ pub fn has_line() -> bool {
 pub fn wake_waiting() {
 
 	unsafe {
-		let  t = *addr_of!(WAITING_TASK);
+		let  t = WAITING_TASK;
 		if t != usize::MAX {
-			(*addr_of_mut!(crate::task::scheduler::TASKS))[t].stdin_wait = false;
+			crate::task::scheduler::TASKS[t].stdin_wait = false;
 		}
 	}
 }

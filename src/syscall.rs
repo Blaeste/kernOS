@@ -62,7 +62,7 @@ fn sys_write(fd: u64, buf_ptr: u64, len: u64) -> u64 {
 
     if idx >= 3 && idx < MAX_FDS {
 
-        let cur = unsafe { *addr_of!(CURRENT) };
+        let cur = unsafe { CURRENT };
         let fds = unsafe { &(*addr_of!(TASKS))[cur].fds };
 
         if fds[idx].active && fds[idx].kind == FD_PIPE_WRITE {
@@ -81,7 +81,7 @@ fn sys_exit(_code: u64) -> u64 {
 
 /// syscall 2: getpid() -> index de la tâche courante
 fn sys_getpid() -> u64 {
-    unsafe { *addr_of!(CURRENT) as u64 }
+    unsafe { CURRENT as u64 }
 }
 
 /// syscall 3: yield() - cède le CPU au prochain processus
@@ -106,7 +106,7 @@ fn sys_open(path_ptr: u64, path_len: u64) -> u64 {
     }
 
     // Cherche un slot libre (fd (3..7 - 0/1/2 réservé systeme)
-    let cur = unsafe { *addr_of!(CURRENT) };
+    let cur = unsafe { CURRENT };
     let fds = unsafe { &mut (*addr_of_mut!(TASKS))[cur].fds };
 
     for i in 3..MAX_FDS {
@@ -130,7 +130,7 @@ fn sys_close(fd: u64) -> u64 {
     let idx = fd as usize;
     if idx < 3 || idx >= MAX_FDS { return u64::MAX; }
 
-    let cur = unsafe { *addr_of!(CURRENT) };
+    let cur = unsafe { CURRENT };
     let fds = unsafe { &mut (*addr_of_mut!(TASKS))[cur].fds };
 
     if !fds[idx].active { return u64::MAX; }
@@ -154,11 +154,11 @@ fn sys_read(fd: u64, buf_ptr: u64, len: u64) -> u64 {
         // IF=0 entre le test et le blocage : pas de reveil manque.
         return crate::klib::sync::without_irq(|| unsafe {
 
-            let cur = *addr_of!(CURRENT);
+            let cur = CURRENT;
             if crate::io::stdin::WAITING_TASK == usize::MAX { crate::io::stdin::WAITING_TASK = cur; }
 
             while crate::io::stdin::WAITING_TASK != cur || !crate::io::stdin::has_line() {
-                (*addr_of_mut!(TASKS))[cur].stdin_wait = true;
+                TASKS[cur].stdin_wait = true;
                 core::arch::asm!("int 0x81", options(nostack));
             }
 
@@ -171,12 +171,12 @@ fn sys_read(fd: u64, buf_ptr: u64, len: u64) -> u64 {
     if fd < 3 || fd as usize >= MAX_FDS { return u64::MAX; }
 
     let idx = fd as usize;
-    let cur = unsafe { *addr_of!(CURRENT) };
+    let cur = unsafe { CURRENT };
 
-    if !unsafe{ (*addr_of!(TASKS))[cur].fds[idx].active } { return u64::MAX; }
+    if !unsafe{ TASKS[cur].fds[idx].active } { return u64::MAX; }
 
-    let kind    = unsafe { (*addr_of!(TASKS))[cur].fds[idx].kind };
-    let pos     = unsafe { (*addr_of!(TASKS))[cur].fds[idx].pos };
+    let kind    = unsafe { TASKS[cur].fds[idx].kind };
+    let pos     = unsafe { TASKS[cur].fds[idx].pos };
 
     match kind {
 
@@ -184,7 +184,7 @@ fn sys_read(fd: u64, buf_ptr: u64, len: u64) -> u64 {
             crate::ipc::pipe_read(pos, buf) as u64
         }
         FD_KFS => {
-            let name = unsafe { (*addr_of!(TASKS))[cur].fds[idx].name };
+            let name = unsafe { TASKS[cur].fds[idx].name };
             let name_len = name.iter().position(|&b| b == 0).unwrap_or(28);
 
             // Tampon de transit kernel. read_at() écrit toujours à partir de
@@ -210,7 +210,7 @@ fn sys_read(fd: u64, buf_ptr: u64, len: u64) -> u64 {
                 total += n;
             }
 
-            unsafe { (*addr_of_mut!(TASKS))[cur].fds[idx].pos += total; }
+            unsafe { TASKS[cur].fds[idx].pos += total; }
             total as u64
         }
         _ => u64::MAX
@@ -231,17 +231,17 @@ fn sys_wait(pid: u64) -> u64 {
     if target >= crate::task::scheduler::MAX_TASKS { return u64::MAX; }
 
     unsafe {
-        if !(*addr_of!(TASKS))[target].active { return 0; }
+        if !TASKS[target].active { return 0; }
 
         // Marque la tâche courante comme en attente
-        let cur = *addr_of!(CURRENT);
-        (*addr_of_mut!(TASKS))[cur].waiting_for = target;
+        let cur = CURRENT;
+        TASKS[cur].waiting_for = target;
 
         // Déclenche un reschedule - le scheduler va nous passer jusqu'a exit de target
         core::arch::asm!("int 0x81", options(nostack));
 
         // Ici, target a terminé - on remet wainting_for à MAX par sécurité
-        (*addr_of_mut!(TASKS))[cur].waiting_for = usize::MAX;
+        TASKS[cur].waiting_for = usize::MAX;
     }
     0
 }
@@ -250,7 +250,7 @@ fn sys_wait(pid: u64) -> u64 {
 /// Alloue un pipe kernel et deux fd dans la table de la tâche courante.
 fn sys_pipe() -> u64 {
 
-    let cur = unsafe { *addr_of!(CURRENT) };
+    let cur = unsafe { CURRENT };
     let fds = unsafe { &mut (*addr_of_mut!(TASKS))[cur].fds };
 
     let mut fd_r = usize::MAX;

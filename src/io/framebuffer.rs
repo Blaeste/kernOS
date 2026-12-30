@@ -59,11 +59,11 @@ pub struct FbWriter {
 /// Initialise le framebuffer avec le sinfos du tag Multiboot2.
 pub fn init(fb: &crate::multiboot::FramebufferTag) {
     unsafe {
-        *addr_of_mut!(FB_ADDR) = fb.addr;
-        *addr_of_mut!(FB_WIDTH) = fb.width;
-        *addr_of_mut!(FB_HEIGHT) = fb.height;
-        *addr_of_mut!(FB_PITCH) = fb.pitch;
-        *addr_of_mut!(FB_ACTIVE) = true;
+        FB_ADDR = fb.addr;
+        FB_WIDTH = fb.width;
+        FB_HEIGHT = fb.height;
+        FB_PITCH = fb.pitch;
+        FB_ACTIVE = true;
 
         // Initialise le writer pour plein écran
         (*addr_of_mut!(FB_WRITER)).x_origin = 0;
@@ -93,8 +93,8 @@ pub fn mark_dirty(x: u32, y: u32, w: u32, h: u32) {
 /// color = 0xRRGGBB (ex: 0xFF0000 = rouge)
 pub fn put_pixel(x: u32, y: u32, color: u32) {
     unsafe {
-        let w = *addr_of!(FB_WIDTH);
-        if x >= w || y >= *addr_of!(FB_HEIGHT) { return; }
+        let w = FB_WIDTH;
+        if x >= w || y >= FB_HEIGHT { return; }
         BACK_BUF[(y * w + x) as usize] = color;
     }
 }
@@ -102,11 +102,11 @@ pub fn put_pixel(x: u32, y: u32, color: u32) {
 /// Écrit un pixel directement au framebuffer (sans le back buffer)
 pub fn put_pixel_direct(x: u32, y: u32, color: u32) {
     unsafe {
-        let w = *addr_of!(FB_WIDTH);
-        let h = *addr_of!(FB_HEIGHT);
+        let w = FB_WIDTH;
+        let h = FB_HEIGHT;
         if x >= w || y >= h { return; }
-        let addr = *addr_of!(FB_ADDR) as *mut u32;
-        let pitch = *addr_of!(FB_PITCH);
+        let addr = FB_ADDR as *mut u32;
+        let pitch = FB_PITCH;
         let dst = addr.add((y * pitch / 4 + x) as usize);
         *dst = color;
     }
@@ -115,8 +115,8 @@ pub fn put_pixel_direct(x: u32, y: u32, color: u32) {
 /// Lit la couleur du pixel à la position (x, y).
 pub fn get_pixel(x: u32, y: u32) -> u32 {
     unsafe {
-        let w = *addr_of!(FB_WIDTH);
-        let h = *addr_of!(FB_HEIGHT);
+        let w = FB_WIDTH;
+        let h = FB_HEIGHT;
         if x >= w || y >= h { return 0; }
         BACK_BUF[(y * w + x) as usize]
     }
@@ -128,12 +128,12 @@ pub fn swap_buffers() {
         // Rien de modifie -> on copie rien
         if DIRTY_X2 == 0 && DIRTY_Y2 == 0 { return; }
 
-        let addr = *addr_of!(FB_ADDR) as *mut u32;
-        let w = *addr_of!(FB_WIDTH) as usize;
-        let pitch = *addr_of!(FB_PITCH) as usize;
+        let addr = FB_ADDR as *mut u32;
+        let w = FB_WIDTH as usize;
+        let pitch = FB_PITCH as usize;
 
-        let h = *addr_of!(FB_HEIGHT) as usize;
-        let w_max = *addr_of!(FB_WIDTH) as usize;
+        let h = FB_HEIGHT as usize;
+        let w_max = FB_WIDTH as usize;
         let x1 = DIRTY_X1 as usize;
         let y1 = DIRTY_Y1 as usize;
         let x2 = if (DIRTY_X2 as usize) > w_max { w_max } else { DIRTY_X2 as usize };
@@ -173,8 +173,8 @@ pub fn fill_rect(x: u32, y: u32, w: u32, h: u32, color: u32) {
 /// Efface tout l'écran avec la couleur donnée.
 pub fn clear(color: u32) {
     unsafe {
-        let w = *addr_of!(FB_WIDTH) as usize;
-        let h = *addr_of!(FB_HEIGHT) as usize;
+        let w = FB_WIDTH as usize;
+        let h = FB_HEIGHT as usize;
         mark_dirty(0, 0, w as u32, h as u32);
         let mut i = 0;
         while i < w * h {
@@ -275,7 +275,7 @@ impl FbWriter {
     /// On efface simplement l'écran et on remet le curseur à la dernière ligne.
     pub fn scroll(&mut self) {
         unsafe {
-            let sw = *addr_of!(FB_WIDTH) as usize;
+            let sw = FB_WIDTH as usize;
             let x0 = self.x_origin as usize;
             let y0 = self.y_origin as usize;
             let zone_w = self.max_cols as usize * 8;

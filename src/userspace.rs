@@ -1,4 +1,4 @@
-use core::ptr::{addr_of, addr_of_mut};
+use core::ptr::addr_of_mut;
 
 use crate::mem::user::STACK_BASE;
 
@@ -37,7 +37,7 @@ pub fn spawn_user() {
         // user_task vit dans le kernel, que le ring 3 ne peut plus lire : cette
         // tâche DOIT finir en page fault. C'est notre test d'isolation.
         // CR3 du kernel explicite : read_cr3() rendrait celui du process interrompu.
-        let cr3 = (*addr_of!(crate::task::scheduler::TASKS))[0].cr3;
+        let cr3 = crate::task::scheduler::TASKS[0].cr3;
         crate::task::scheduler::spawn_ring3(entry, stack_top, cr3);
     }
 }

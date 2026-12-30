@@ -28,7 +28,7 @@
     FileDesc.kind discrimine le type de ressource dans la fd table :
 */
 
-use core::ptr::{addr_of, addr_of_mut};
+use core::ptr::addr_of_mut;
 
 use crate::klib::sync::SpinLock;
 use crate::task::scheduler::FileDesc;
@@ -89,9 +89,9 @@ pub fn alloc_pipe() -> usize {
     PIPE_LOCK.with(|| unsafe {
         for i in 0..MAX_PIPES {
 
-            if !(*addr_of!(PIPES))[i].active {
+            if !PIPES[i].active {
 
-                (*addr_of_mut!(PIPES))[i] = Pipe {
+                PIPES[i] = Pipe {
                     data:       [0; PIPE_BUF],
                     read_pos:   0,
                     write_pos:  0,

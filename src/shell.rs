@@ -47,7 +47,7 @@
 */
 
 use core::arch::asm;
-use core::ptr::{addr_of, addr_of_mut};
+use core::ptr::addr_of_mut;
 
 use crate::klib::string::{eq, to_str, to_str_or, find_space};
 use crate::{print, println};
@@ -86,7 +86,7 @@ pub fn on_char(ch: u8) {
             unsafe {
                 if LEN > 0 {
                     LEN -= 1;
-                    if *addr_of!(crate::io::framebuffer::FB_ACTIVE) {
+                    if crate::io::framebuffer::FB_ACTIVE {
                         (*addr_of_mut!(crate::io::framebuffer::FB_WRITER)).backspace();
                         crate::io::framebuffer::swap_buffers();
                     } else {
@@ -172,7 +172,7 @@ fn execute(cmd: &[u8]) {
 
     else if eq(name, b"clear") {
         unsafe {
-            if *addr_of!(crate::io::framebuffer::FB_ACTIVE) {
+            if crate::io::framebuffer::FB_ACTIVE {
                 (*addr_of_mut!(crate::io::framebuffer::FB_WRITER)).clear_screen();
                 crate::ui::window::draw_all();
                 crate::ui::taskbar::draw();
@@ -195,7 +195,7 @@ fn execute(cmd: &[u8]) {
 
     else if eq(name, b"memmap") {
         // Affiche la carte mémoire fournie par GRUB (zones RAM libres/réservées)
-        let addr = unsafe { *addr_of!(crate::MULTIBOOT_ADDR) };
+        let addr = unsafe { crate::MULTIBOOT_ADDR };
         println!("== Memory Map ==");
         crate::multiboot::parse_memory_map(addr, |entry| {
             let kind = if entry.is_available() { "LIBRE" } else { "RESERVE" };
@@ -244,9 +244,9 @@ fn execute(cmd: &[u8]) {
     else if eq(name, b"tasks") {
         println!("== Taches ==");
         for i in 0..crate::task::scheduler::MAX_TASKS {
-            let active = unsafe { (*addr_of!(crate::task::scheduler::TASKS))[i].active };
+            let active = unsafe { crate::task::scheduler::TASKS[i].active };
             if active {
-                let current = unsafe { *addr_of!(crate::task::scheduler::CURRENT) };
+                let current = unsafe { crate::task::scheduler::CURRENT };
                 let marker = if i == current { " <-" } else { "" };
                 println!(" [{}] active{}", i, marker);
             }

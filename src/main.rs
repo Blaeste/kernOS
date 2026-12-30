@@ -139,7 +139,7 @@ fn panic(info: &PanicInfo) -> ! {
 #[unsafe(no_mangle)]
 pub extern "C" fn _start(multiboot_addr: u64) -> ! {
     // Sauvegarde l'adresse Multiboot2 pour que le shell puisse y accéder
-    unsafe { *addr_of_mut!(MULTIBOOT_ADDR) = multiboot_addr; }
+    unsafe { MULTIBOOT_ADDR = multiboot_addr; }
 
     // Init mem
     mem::allocator::init();
@@ -169,12 +169,12 @@ pub extern "C" fn _start(multiboot_addr: u64) -> ! {
 
     // Enregistre le kernel comme tâche 0
     unsafe {
-        (*addr_of_mut!(task::scheduler::TASKS))[0].active = true;
+        task::scheduler::TASKS[0].active = true;
         // Sauvegarde le CR3 du boot — kernel task utilise toujours ce CR3.
         // Le timer stub le chargera à chaque retour vers la tâche kernel.
         let boot_cr3 = mem::paging::read_cr3();
-        (*addr_of_mut!(task::scheduler::TASKS))[0].cr3 = boot_cr3;
-        *addr_of_mut!(task::scheduler::NEXT_CR3) = boot_cr3;
+        task::scheduler::TASKS[0].cr3 = boot_cr3;
+        task::scheduler::NEXT_CR3 = boot_cr3;
     }
 
     // Active les interruptions
@@ -197,7 +197,7 @@ pub extern "C" fn _start(multiboot_addr: u64) -> ! {
 
     // Fenêtre éditeur (index 2) — créée cachée, affichée par la commande `edit`
     let ed_idx = ui::window::create_window(120, 60, 520, 640, "Editeur");
-    unsafe { (*addr_of_mut!(ui::window::WINDOWS))[ed_idx].visible = false; }
+    unsafe { ui::window::WINDOWS[ed_idx].visible = false; }
 
     ui::window::draw_all();
     ui::taskbar::draw();

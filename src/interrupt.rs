@@ -154,7 +154,7 @@ extern "C" fn exception_inner(vec: u64, error: u64, rip: u64, cs: u64) -> ! {
 	}
 
 	if cs & 3 == 3 {
-		println!(" -> process {} termine", unsafe { *core::ptr::addr_of!(crate::task::scheduler::CURRENT) });
+		println!(" -> process {} termine", unsafe { crate::task::scheduler::CURRENT });
 		crate::task::scheduler::task_exit();
 	}
 

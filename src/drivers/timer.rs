@@ -29,7 +29,7 @@ pub fn tick() {
 
         // Mise à jour horloge chaque seconde (100 ticks)
         if *ptr % 100 == 0 {
-            if *core::ptr::addr_of!(crate::io::framebuffer::FB_ACTIVE) {
+            if crate::io::framebuffer::FB_ACTIVE {
                 crate::ui::taskbar::draw();
                 if !crate::ui::window::is_dragging() {
                     crate::io::framebuffer::swap_buffers();
@@ -41,5 +41,5 @@ pub fn tick() {
 
 /// Retourne le nombre de ticks depuis le boot
 pub fn get_ticks() -> u64 {
-    unsafe { *core::ptr::addr_of!(TICKS) }
+    unsafe { TICKS }
 }
