@@ -1,5 +1,14 @@
 use core::sync::atomic::{AtomicBool, Ordering};
 
+/// Exécute `f` interruptions coupées, puis restaure l'état précédent.
+pub fn without_irq<R>(f: impl FnOnce() -> R) -> R {
+    let flags: u64;
+    unsafe { core::arch::asm!("pushfq", "pop {}", "cli", out(reg) flags); }
+    let r = f();
+    if flags & (1 << 9) != 0 { unsafe { core::arch::asm!("sti", options(nostack)); } }
+    r
+}
+
 /// Spinlock simple basé sur un AtomicBool.
 ///
 /// lock() coupe les interruptions, prend le verrou et retourne l'état de IF

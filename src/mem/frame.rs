@@ -74,21 +74,23 @@ pub fn init(multiboot_addr: u64) {
 }
 
 /// Alloue un frame libre. Retourne l'adresse physique ou None.
-pub fn alloc() -> Option<u64> {
-    for f in 0..MAX_FRAMES {
-        if is_free(f) {
-            set_used(f);
-            return Some((f * FRAME_SIZE) as u64);
+pub fn alloc() -> Option<u64> { 
+    crate::klib::sync::without_irq(|| {
+        for f in 0..MAX_FRAMES {
+            if is_free(f) {
+                set_used(f);
+                return Some((f * FRAME_SIZE) as u64);
+            }
         }
-    }
-    None
+        None
+    })
 }
 
 /// Libère un frame (le rend disponible)
 pub fn free(addr: u64) {
     let f = addr as usize / FRAME_SIZE;
     if f < MAX_FRAMES {
-        set_free(f);
+        crate::klib::sync::without_irq(|| set_free(f));
     }
 }
 

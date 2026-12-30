@@ -2,8 +2,7 @@ use core::arch::asm;
 use core::arch::naked_asm;
 use crate::println;
 use crate::drivers::pic;				// pour appeler pic::eoi()
-use crate::drivers::mouse;
-use crate::drivers::keyboard;
+use crate::drivers::input;
 use crate::drivers::timer;
 use crate::syscall;
 
@@ -126,6 +125,7 @@ pub const IRQ_TIMER:		u8 = 32;	// IRQ0 - horloge système
 pub const IRQ_KEYBOARD:		u8 = 33;	// IRQ1 - clavier
 pub const IRQ_CASCADE:		u8 = 34;	// IRQ2 - liaison PIC esclave
 pub const IRQ_MOUSE:		u8 = 44;	// IRQ12 - souris
+pub const INT_RESCHED:		u8 = 0x81;	// reschedule volontaire (yield, attente, exit)
 pub const INT_SYSCALL:		u8 = 0x80;	// interrupt syscall
 
 
@@ -171,10 +171,15 @@ pub extern "C" fn irq_timer_inner(rsp: u64) -> u64 {
 	crate::task::scheduler::schedule(rsp)
 }
 
+/// Reschedule volontaire : ni tick() (l'horloge avancerait), ni EOI (aucune IRQ en cours).
+pub extern "C" fn resched_inner(rsp: u64) -> u64 {
+	crate::task::scheduler::schedule(rsp)
+}
+
 pub extern "C" fn irq_keyboard_inner() {									
     let scancode = unsafe { pic::inb(0x60) };
 	unsafe { pic::eoi(1); }	
-	keyboard::on_key(scancode);
+	input::push(scancode as u16);
 }
 
 pub extern "C" fn irq_cascade_inner() {
@@ -187,45 +192,49 @@ pub extern "C" fn irq_mouse_inner() {
 	let ready = unsafe { pic::inb(0x64) } & 0x21 == 0x21;
     let byte = unsafe { pic::inb(0x60) };
 	unsafe { pic::eoi(12); }
-	if ready { mouse::on_irq(byte); }
+	if ready { input::push(input::MOUSE | byte as u16); }
 }
 
 pub extern "C" fn syscall_inner(num: u64, a1: u64, a2: u64, a3: u64) -> u64 {
 	syscall::syscall_handler(num, a1, a2, a3)
 }
 
-// ── Stubs naked — sauvegarde registres + iretq ──
-#[unsafe(naked)]
-pub unsafe extern "C" fn irq_timer_stub() {
-    naked_asm!(
-		"cld",				// DF vient du ring 3 : à 1, les rep movs du kernel iraient à reculons
-		// Sauvegarde les 15 registres sur la pile de la tache courante
-        "push rax","push rbx","push rcx","push rdx",
-        "push rsi","push rdi","push rbp",
-        "push r8","push r9","push r10","push r11",
-        "push r12","push r13","push r14","push r15",
+/// Stub qui peut changer de tâche : l'IRQ timer et le reschedule volontaire.
+macro_rules! switch_stub { ($name:ident, $inner:path) => {
+	#[unsafe(naked)]
+	pub unsafe extern "C" fn $name() {
+		naked_asm!(
+			"cld",				// DF vient du ring 3 : à 1, les rep movs du kernel iraient à reculons
+			// Sauvegarde les 15 registres sur la pile de la tache courante
+			"push rax","push rbx","push rcx","push rdx",
+			"push rsi","push rdi","push rbp",
+			"push r8","push r9","push r10","push r11",
+			"push r12","push r13","push r14","push r15",
 
-		// Passe RSP en argument à irq_timer_inner(rsp)
-		"mov rdi, rsp",
-        "call {f}",
-		"mov rsp, rax",
+			// Passe RSP en argument à irq_timer_inner(rsp)
+			"mov rdi, rsp",
+			"call {f}",
+			"mov rsp, rax",
 
-		// Charge le CR3 de la prochaine tâche - écrit apr schedule() dans NEXT_CR3.
-		// Flush TLB implicite : chaque switch charge le CR3 même si identique.
-		// Sûr ici : kernel stack (RSP) et kernel code sont mappés dans tous les CR3.
-		"mov rax, [{nc}]",
-		"mov cr3, rax",
+			// Charge le CR3 de la prochaine tâche - écrit apr schedule() dans NEXT_CR3.
+			// Flush TLB implicite : chaque switch charge le CR3 même si identique.
+			// Sûr ici : kernel stack (RSP) et kernel code sont mappés dans tous les CR3.
+			"mov rax, [{nc}]",
+			"mov cr3, rax",
 
-		// Restaure les 15 registres depuis la pile de la NOUVELLE tâche
-        "pop r15","pop r14","pop r13","pop r12",
-        "pop r11","pop r10","pop r9","pop r8",
-        "pop rbp","pop rdi","pop rsi","pop rdx",
-        "pop rcx","pop rbx","pop rax",
-        "iretq",
-        f = sym irq_timer_inner,
-		nc = sym crate::task::scheduler::NEXT_CR3,
-    );
-}
+			// Restaure les 15 registres depuis la pile de la NOUVELLE tâche
+			"pop r15","pop r14","pop r13","pop r12",
+			"pop r11","pop r10","pop r9","pop r8",
+			"pop rbp","pop rdi","pop rsi","pop rdx",
+			"pop rcx","pop rbx","pop rax",
+			"iretq",
+			f = sym $inner,
+			nc = sym crate::task::scheduler::NEXT_CR3,
+		);
+	}
+}}
+switch_stub!(irq_timer_stub, irq_timer_inner);
+switch_stub!(resched_stub, resched_inner);
 
 #[unsafe(naked)]
 pub unsafe extern "C" fn irq_keyboard_stub() {
@@ -375,6 +384,7 @@ pub fn init() {
 		(*idt).set_handler(IRQ_KEYBOARD, 		irq_keyboard_stub);
 		(*idt).set_handler(IRQ_CASCADE, 		irq_cascade_stub);
 		(*idt).set_handler(IRQ_MOUSE,   		irq_mouse_stub);
+		(*idt).set_handler(INT_RESCHED,			resched_stub);
 		(*idt).set_handler_user(INT_SYSCALL,	syscall_stub);
 		(*idt).load();
 	}

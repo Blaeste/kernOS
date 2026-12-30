@@ -248,7 +248,7 @@ pub fn task_exit() -> ! {
         release_task(*addr_of!(CURRENT));
 
         // Un int logiciel passe même avec IF=0
-        core::arch::asm!("int 0x20", options(nostack));
+        core::arch::asm!("int 0x81", options(nostack));
     }
     loop {} // jamais atteint
 }

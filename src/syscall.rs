@@ -86,7 +86,7 @@ fn sys_getpid() -> u64 {
 
 /// syscall 3: yield() - cède le CPU au prochain processus
 fn sys_yield() -> u64 {
-    unsafe { core::arch::asm!("int 0x20", options(nostack)); }
+    unsafe { core::arch::asm!("int 0x81", options(nostack)); }
     0
 }
 
@@ -161,7 +161,7 @@ fn sys_read(fd: u64, buf_ptr: u64, len: u64) -> u64 {
             crate::io::stdin::WAITING_TASK = cur;
 
             if crate::io::stdin::available() == 0 {
-                core::arch::asm!("int 0x20", options(nostack));
+                core::arch::asm!("int 0x81", options(nostack));
             }
 
             // Réveillé (ou données déjà présentes) : nettoie l'état d'attente
@@ -242,7 +242,7 @@ fn sys_wait(pid: u64) -> u64 {
         (*addr_of_mut!(TASKS))[cur].waiting_for = target;
 
         // Déclenche un reschedule - le scheduler va nous passer jusqu'a exit de target
-        core::arch::asm!("int 0x20", options(nostack));
+        core::arch::asm!("int 0x81", options(nostack));
 
         // Ici, target a terminé - on remet wainting_for à MAX par sécurité
         (*addr_of_mut!(TASKS))[cur].waiting_for = usize::MAX;

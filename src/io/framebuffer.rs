@@ -75,7 +75,7 @@ pub fn init(fb: &crate::multiboot::FramebufferTag) {
 
 /// Marque la zone sale a redraw
 pub fn mark_dirty(x: u32, y: u32, w: u32, h: u32) {
-    unsafe {
+    crate::klib::sync::without_irq(|| unsafe {
         // Agrendit le dirty rect poru englober la nouvelle zone
         if DIRTY_X2 == 0 && DIRTY_Y2 == 0 {
             DIRTY_X1 = x; DIRTY_Y1 = y;
@@ -86,7 +86,7 @@ pub fn mark_dirty(x: u32, y: u32, w: u32, h: u32) {
             if x + w > DIRTY_X2 { DIRTY_X2 = x + w; }
             if y + h > DIRTY_Y2 { DIRTY_Y2 = y + h; }
         }
-    }
+    })
 }
 
 /// Dessine un pixel à la position (x, y) avec la couleur donnée.
@@ -124,7 +124,7 @@ pub fn get_pixel(x: u32, y: u32) -> u32 {
 
 /// Copie le back buffer vers le framebuffer réel (affiche tout d'un coup)
 pub fn swap_buffers() {
-    unsafe {
+    crate::klib::sync::without_irq(|| unsafe {
         // Rien de modifie -> on copie rien
         if DIRTY_X2 == 0 && DIRTY_Y2 == 0 { return; }
 
@@ -152,7 +152,7 @@ pub fn swap_buffers() {
         // Reset dirty rect
         DIRTY_X1 = 0; DIRTY_Y1 = 0;
         DIRTY_X2 = 0; DIRTY_Y2 = 0;
-    }
+    })
 }
 
 /// Dessine un rectangle rempli.

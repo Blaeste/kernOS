@@ -92,7 +92,7 @@ pub fn pop_last() -> bool {
 /// Avance RPOS et decrement LEN. Retourne le nombre d'octers lus.
 pub fn read(dst: &mut [u8]) -> usize {
 
-	unsafe {
+	crate::klib::sync::without_irq(|| unsafe {
 		let n = dst.len().min(*addr_of!(LEN));
 		for i in 0..n {
 
@@ -101,7 +101,7 @@ pub fn read(dst: &mut [u8]) -> usize {
 		RPOS = (*addr_of!(RPOS) + n) % CAP;
 		LEN -= n;
 		n
-	}
+	})
 }
 
 /// Retourne le nombre d'octets disponible en lecture.

@@ -161,28 +161,30 @@ pub fn on_key(scancode: u8) {
         // Si un process userspace attend stdin, on lui route le caractère
         let stdin_pending = unsafe { crate::io::stdin::WAITING_TASK } != usize::MAX;
         if stdin_pending {
+            crate::klib::sync::without_irq(|| {
 
-            if ch == 8 {
-                // Backspace : efface du buffer + echo
-                if crate::io::stdin::pop_last() {
-                    unsafe {
-                        (*addr_of_mut!(crate::io::framebuffer::FB_WRITER)).backspace();
-                        crate::io::framebuffer::swap_buffers();
+                if ch == 8 {
+                    // Backspace : efface du buffer + echo
+                    if crate::io::stdin::pop_last() {
+                        unsafe {
+                            (*addr_of_mut!(crate::io::framebuffer::FB_WRITER)).backspace();
+                            crate::io::framebuffer::swap_buffers();
+                        }
                     }
                 }
-            }
 
-            else if ch == b'\n' {
-                // Retour ligne
-                crate::io::stdin::push(b'\n');
-                crate::println!();
-                crate::io::stdin::wake_waiting();
-            }
+                else if ch == b'\n' {
+                    // Retour ligne
+                    crate::io::stdin::push(b'\n');
+                    crate::println!();
+                    crate::io::stdin::wake_waiting();
+                }
 
-            else {
-                crate::io::stdin::push(ch);
-                crate::print!("{}", ch as char);
-            }
+                else {
+                    crate::io::stdin::push(ch);
+                    crate::print!("{}", ch as char);
+                }
+            });
             return;
         }
 

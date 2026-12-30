@@ -214,5 +214,16 @@ pub extern "C" fn _start(multiboot_addr: u64) -> ! {
     // centre la souris et sauvegarde les pixels sous le curseur
     drivers::mouse::init_cursor();
 
-    loop {}
+    // La tâche 0 EST l'interface : elle traite clavier et souris, puis dort
+    // jusqu'à la prochaine IRQ.
+    loop {
+        while let Some(event) = drivers::input::pop() {
+            if event & drivers::input::MOUSE != 0 {
+                klib::sync::without_irq(|| drivers::mouse::on_irq(event as u8));
+            } else {
+                drivers::keyboard::on_key(event as u8);
+            }
+        }
+        unsafe { core::arch::asm!("hlt", options(nostack)); }
+    }
 }
