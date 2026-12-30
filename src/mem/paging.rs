@@ -153,7 +153,7 @@ fn table_at(phys: u64) -> &'static mut [u64; 512] {
 /// On écrit octet par octet avec `ptr.add(i).write(0)` :
 /// - `ptr.add(i)` → avance le pointeur de i octets
 /// - `.write(0)` → écrit 0 à cette position (sans lire l'ancienne valeur)
-fn zero_frame(addr: u64) {
+pub fn zero_frame(addr: u64) {
     let ptr = addr as *mut u8;
     for i in 0..4096 {
         unsafe { ptr.add(i).write(0); }

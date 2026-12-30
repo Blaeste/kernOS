@@ -106,8 +106,9 @@ pub fn spawn(entry: fn()) {
     }
 }
 
-/// Spawn user ring3
-pub fn spawn_ring3(entry: u64, user_stack: u64, cr3: u64) {
+/// Lance une tâche ring 3. Retourne false s'il n'y a plus de slot
+/// (l'appelant garde alors la responsabilité de `cr3`).
+pub fn spawn_ring3(entry: u64, user_stack: u64, cr3: u64) -> bool {
     unsafe {
         let slot = {
             let tasks = &mut *addr_of_mut!(TASKS);
@@ -119,7 +120,7 @@ pub fn spawn_ring3(entry: u64, user_stack: u64, cr3: u64) {
             }
             found
         };
-        if slot == usize::MAX { return; }
+        if slot == usize::MAX { return false; }
 
         let tasks = &mut *addr_of_mut!(TASKS);
         let task = &mut tasks[slot];
@@ -148,6 +149,7 @@ pub fn spawn_ring3(entry: u64, user_stack: u64, cr3: u64) {
         task.rsp    = kstack_top - 160;
         task.cr3    = cr3;
         task.active = true;
+        true
     }
 }
 

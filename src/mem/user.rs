@@ -25,6 +25,8 @@ use crate::mem::paging;
 pub const USER_START:   u64 = 0x4000_0000;
 pub const USER_END:     u64 = 0x8000_0000;
 
+/// Pile user : 1 page (PDPT[1] → PD[1]). L'ELF doit tenir entièrement en dessous.
+pub const STACK_BASE:   u64 = 0x4020_0000;
 
 fn is_valid(ptr: u64, len: u64, write: bool) -> bool {
 

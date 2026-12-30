@@ -1,5 +1,7 @@
 use core::ptr::{addr_of, addr_of_mut};
 
+use crate::mem::user::STACK_BASE;
+
 // Pile ring 3 — même contrainte que KERNEL_INT_STACK : align(16) requis.
 #[repr(align(16))]
 struct UserStack([u8; 8192]);
@@ -26,6 +28,7 @@ unsafe extern "C" fn user_task() {
     }
 }
 
+
 /// Lance la tache userspace (ring3, code kernel identity-mappé)
 pub fn spawn_user() {
     unsafe {
@@ -44,29 +47,42 @@ pub static HELLO_ELF: &[u8] = include_bytes!(
     "../user/hello/target/x86_64-unknown-none/debug/hello"
 );
 
+/// Charge un ELF dans un espace d'adressage neuf et le lance en ring 3.
+/// En cas d'échec, tout ce qui a été alloué est rendu.
+fn launch(bytes: &[u8]) -> Result<u64, &'static str> {
+
+    // 1. Crée un espace d'adressage isolé pour ce processus
+    let cr3 = crate::mem::paging::new_cr3();
+
+    // Dans une closure, `?` et `return` sortent de la closure, pas de launch() :
+    // on passe donc toujours par le free_cr3 en dessous.
+    let result = (|| {
+        // 2. Charge l'ELF dans cet espace (pas dans le CR3 kernel)
+        let entry = crate::elf::load(bytes, cr3).ok_or("ELF invalide")?;
+
+        // 3. Alloue et mappe la pile, à zéro (sinon on y lit celle du process précédent)
+        let stack = crate::mem::frame::alloc().ok_or("plus de memoire")?;
+        crate::mem::paging::zero_frame(stack);
+        crate::mem::paging::map_user_at(cr3, STACK_BASE, stack);
+
+        // 4. Lance en ring 3
+        if !crate::task::scheduler::spawn_ring3(entry, STACK_BASE + 4096, cr3) {
+            return Err("plus de slots");
+        }
+        Ok(entry)
+    })();
+
+    if result.is_err() { crate::mem::paging::free_cr3(cr3); }
+    result
+}
+
 /// Charge et lance le binaire ELF hello embarqué user/hello en ring 3 avec CR3 isolé.
 pub fn spawn_elf() {
     
-    // 1. Crée un espace d'adressage isolé poru ce processus
-    let cr3 = crate::mem::paging::new_cr3();
-
-    // 2. Chqrge l'ELF dans cet espace (pas dans kernel CR3)
-    let entry = match crate::elf::load(HELLO_ELF, cr3) {
-        Some(e) => e,
-        None => {
-            crate::println!("run: ELF invalide");
-            return;
-        }
-    };
-
-    // 3. Alloue et mappe une pile user dans le CR3 du processus
-    // Pile user à 0x40200000 (PDPT[1] → PD[1]) — séparée de l'ELF (PD[0])
-    let stack_frame = crate::mem::frame::alloc().expect("run: plus de frames");
-    crate::mem::paging::map_user_at(cr3, 0x40200000, stack_frame);
-
-    // 4. Lance en ring 3 avec le CR3 isolé
-    crate::task::scheduler::spawn_ring3(entry, 0x40201000, cr3);
-    crate::println!("run: ELF lance, entry=0x{:x}", entry);
+    match launch(HELLO_ELF) {
+        Ok(entry)   => crate::println!("run: ELF lance, entry=0x{:x}", entry),
+        Err(e)      => crate::println!("run: {}", e),
+    }
 }
 
 /// Lit un ELF depuis KFS par son nom, le charge dans un CR3 isolé et le lance.
@@ -84,26 +100,10 @@ pub fn spawn_elf_from_kfs(name: &[u8]) {
         return;
     }
 
-    // 1. Crée un espace d'adressage isolé poru ce processus
-    let cr3 = crate::mem::paging::new_cr3();
-
-    // 2. Chqrge l'ELF dans cet espace (pas dans kernel CR3)
-    let entry = match crate::elf::load(&buf[..n], cr3) {
-        Some(e) => e,
-        None => {
-            crate::println!("run: ELF invalide");
-            return;
-        }
-    };
-
-    // 3. Alloue et mappe une pile user dans le CR3 du processus
-    // Pile user à 0x40200000 (PDPT[1] → PD[1]) — séparée de l'ELF (PD[0])
-    let stack_frame = crate::mem::frame::alloc().expect("run: plus de frames");
-    crate::mem::paging::map_user_at(cr3, 0x40200000, stack_frame);
-
-    // 4. Lance en ring 3 avec le CR3 isolé
-    crate::task::scheduler::spawn_ring3(entry, 0x40201000, cr3);
-    crate::println!("run: '{}' lance ({} o), entry=0x{:x}", crate::klib::string::to_str(name), n, entry);
+    match launch(&buf[..n]) {
+        Ok(entry) => crate::println!("run: '{}' lance ({} o), entry=0x{:x}", crate::klib::string::to_str(name), n, entry),
+        Err(e)    => crate::println!("run: {}", e),
+    }
 }
 
 /// Copie l'ELF hello embarqué dans KFS sous le nom donné.

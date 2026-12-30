@@ -52,6 +52,7 @@
 */
 
 use crate::mem::{frame, paging};
+use crate::mem::user::{USER_START, STACK_BASE};
 
 // ── Structures ELF64 ─────────────────────────────────────────────────────
 //
@@ -130,22 +131,25 @@ pub fn load(bytes: &[u8], cr3: u64) -> Option<u64> {
     if bytes.len() < 64 { return None; }
     if bytes[0..4] != ELF_MAGIC { return None; }
 
-    // Cast les premiers octets en référence vers Elf64Ehdr.
-    // Sûr ici : on a vérifié la taille minimale juste au-dessus
-    let ehdr = unsafe { &*(bytes.as_ptr() as *const Elf64Ehdr) };
+    // Copie le header (taille vérifiée juste au-dessus).
+    // read_unaligned : un slice d'octets n'a aucune garantie d'alignement.
+    let ehdr = unsafe { core::ptr::read_unaligned(bytes.as_ptr() as *const Elf64Ehdr) };
 
     let phoff   = ehdr.e_phoff      as usize;
     let phnum   = ehdr.e_phnum      as usize;
     let phsz    = ehdr.e_phentsize  as usize;
 
+    if phsz < core::mem::size_of::<Elf64Phdr>() { return None; }
+    if ehdr.e_entry < USER_START || ehdr.e_entry >= STACK_BASE { return None; }
+
     // ── Parcours des Program Headers ─────────────────────
     for i in 0..phnum {
-        let off = phoff + i * phsz;
+        let off = phoff.checked_add(i * phsz)?;
 
         // Verifie que ce Program Header est entièrement dans le fichier
-        if off + phsz > bytes.len() { return None; }
+        if off.checked_add(phsz)? > bytes.len() { return None; }
 
-        let phdr = unsafe { &*(bytes.as_ptr().add(off) as *const Elf64Phdr) };
+        let phdr = unsafe { core::ptr::read_unaligned(bytes.as_ptr().add(off) as *const Elf64Phdr) };
 
         // On ne traite que PT_LOAD - le reste (métadonnées, debug, etc.) est ignoré
         if phdr.p_type != PT_LOAD { continue; }
@@ -154,6 +158,15 @@ pub fn load(bytes: &[u8], cr3: u64) -> Option<u64> {
         let filesz  = phdr.p_filesz     as usize;
         let memsz   = phdr.p_memsz      as usize;
         let vaddr   = phdr.p_vaddr;
+
+        // Le segment doit tenir dans la zone user, sous la pile. Sinon
+        // translate_in() trouverait l'identity map du kernel « déjà mappée »
+        // et on copierait l'ELF par-dessus le kernel.
+        let end = vaddr.checked_add(phdr.p_memsz)?;
+        if vaddr < USER_START || end > STACK_BASE { return None; }
+
+        // … et ses octets doivent exister dans le fichier.
+        if filesz > memsz || src_off.checked_add(filesz)? > bytes.len() { return None; }
 
         // ── Chargement page par page ──────────────────────
         // p_vaddr n'es tpas focément aligné sur 4 Ko : la 1re page démarre à
@@ -173,6 +186,7 @@ pub fn load(bytes: &[u8], cr3: u64) -> Option<u64> {
                 Some(phys) => phys & !0xFFF,
                 None => {
                     let f = frame::alloc()?;
+                    paging::zero_frame(f);  // sinon la page garde les données du process précédent
                     paging::map_user_at(cr3, vpage as u64, f);
                     f
                 }
