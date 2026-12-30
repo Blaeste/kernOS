@@ -21,6 +21,13 @@ struct File {
     used:   bool,               // slot occupé ou libre
 }
 
+impl File {
+    /// Vrai si ce slot contient exactement le fichier `name`.
+    fn is(&self, name: &[u8]) -> bool {
+        self.used && eq(&self.name[..strlen(&self.name)], name)
+    }
+}
+
 /// Tableau de tous les fichiers
 static mut FILES: [File; MAX_FILES] = [const { File {
     name:   [0; NAME_MAX],
@@ -42,10 +49,14 @@ fn files_mut() -> &'static mut [File; MAX_FILES] {
 /// Crée un fichier avec un nom et du contenu.
 /// Retourne true si OK, false si plus de place ou nom déjà pris.
 pub fn create(name: &[u8], data: &[u8]) -> bool {
+
+    // Il faut garder une place pour le 0 final
+    if name.is_empty() || name.len() >= NAME_MAX { return false; }
+
     // Verifie que le nom n'existe pas déja
     for i in 0..MAX_FILES {
         let f = &files()[i];
-        if f.used && eq(&f.name[..name.len()], name) {
+        if f.is(name) {
             return false;
         }
     }
@@ -89,7 +100,7 @@ pub fn ls() {
 pub fn cat(name: &[u8]) {
     for i in 0..MAX_FILES {
         let f = &files()[i];
-        if f.used && eq(&f.name[..name.len()], name) {
+        if f.is(name) {
             let content = to_str_or(&f.data[..f.size], "(binaire)");
             crate::println!("{}", content);
             return;
@@ -102,7 +113,7 @@ pub fn cat(name: &[u8]) {
 pub fn rm(name: &[u8]) {
     for i in 0..MAX_FILES {
         let f = &mut files_mut()[i];
-        if f.used && eq(&f.name[..name.len()], name) {
+        if f.is(name) {
             f.used = false;
             crate::println!("supprime: {}", to_str(name));
             return;
