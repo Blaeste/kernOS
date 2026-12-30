@@ -142,6 +142,7 @@ fn execute(cmd: &[u8]) {
             "  help        - affiche cette aide\n",
             "  clear       - efface l'ecran\n",
             "  reboot      - redemarre la machine\n",
+            "  shutdown    - eteint la machine (QEMU)\n",
             "  uptime      - temps depuis le demarrage\n",
             "  memmap      - affiche la carte memoire\n",
             "  frames      - affiche les frames libres\n",
@@ -185,6 +186,12 @@ fn execute(cmd: &[u8]) {
 
     else if eq(name, b"reboot") {
         unsafe { asm!("out dx, al", in("dx") 0x64u16, in("al") 0xFEu8, options(nostack)); }
+    }
+
+    else if eq(name, b"shutdown") {
+        // Registre ACPI PM1a de QEMU : 0x2000 = « passe en S5 » (éteint).
+        unsafe { asm!("out dx, ax", in("dx") 0x604u16, in("ax") 0x2000u16, options(nostack)); }
+        println!("shutdown: non supporte sur cette machine");
     }
 
     else if eq(name, b"uptime") {
@@ -263,7 +270,9 @@ fn execute(cmd: &[u8]) {
 
     else if eq(name, b"write") {
         if let Some(pos) = find_space(args) {
-            crate::fs::ramfs::create(&args[..pos], &args[pos+1..]);
+            if !crate::fs::ramfs::create(&args[..pos], &args[pos+1..]) {
+                println!("write: echec (nom deja pris ou trop long, ou plus de place)");
+            }
         } else {
             println!("usage: write <nom> <contenu>");
         }
