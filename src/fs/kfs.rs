@@ -209,11 +209,35 @@ pub fn init() {
     }
 }
 
-/// Crée ou écrase un fichier. Retourne false si plus de slots ou de blocs.
+/// Marque libre toute la chaîne partant de `first`, dans la FAT en RAM.
+///
+/// S'arrête si un maillon est déjà FAT_FREE : cette valeur (0) serait prise
+/// pour « bloc suivant = 0 » et on libérerait le fichier d'un autre.
+fn free_chain(fat: &mut [u32; MAX_BLOCKS], first: u32) {
+
+    let mut blk = first;
+
+    while blk != FAT_END && blk < MAX_BLOCKS as u32 && fat[blk as usize] != FAT_FREE {
+
+        let next = fat[blk as usize];
+        fat[blk as usize] = FAT_FREE;
+        blk = next;
+    }
+}
+
+/// Coupe un nom à la taille stockée sur disque. À appliquer partout : un nom
+/// comparé en entier mais stocké tronqué ne se retrouve jamais.
+fn clip(name: &[u8]) -> &[u8] { &name[..min(name.len(), NAME_MAX)] }
+
+/// Crée ou écrase un fichier. Retourne false si plus de slots ou de blocs ;
+/// dans ce cas le disque n'a pas été touché.
 pub fn create(name: &[u8], data: &[u8]) -> bool {
+
+    let name = clip(name);
 
     // Cherche un slot libre (ou le slot existant du même nom pour l'écraser)
     let mut slot = MAX_FILES;
+    let mut old_first = FAT_END;
 
     for i in 0..MAX_FILES {
 
@@ -221,35 +245,22 @@ pub fn create(name: &[u8], data: &[u8]) -> bool {
 
         if e.used == 0 && slot == MAX_FILES { slot = i; }
 
-        if e.used == 1 {
+        if e.used == 1 && eq(&e.name[..strlen(&e.name)], name){
 
-            let nlen = strlen(&e.name);
-
-            if eq(&e.name[..nlen], name) {
-
-                // Fichier existant: libère ses blocs avant d'écraser
-                let mut fat = read_fat();
-                let mut blk = e.first;
-
-                while blk != FAT_END && blk < MAX_BLOCKS as u32 {
-
-                    let next = fat[blk as usize];
-                    
-                    fat[blk as usize] = FAT_FREE;
-                    blk = next;
-                }
-
-                write_fat(&fat);
-                slot = i;
-                break;
-            }
+            slot = i;
+            old_first = e.first;
+            break;
         }
     }
 
     if slot == MAX_FILES { return false; }
 
-    // Alloue les blocs nécessaires dans la FAT
+    // Libère l'ancien contenu EN RAM seulement : ses blocs comptent comme
+    // disponibles, mais rien n'est écrit tant qu'on n'est pas sûr que ça rentre.
     let mut fat = read_fat();
+    free_chain(&mut fat, old_first);
+
+    // Alloue les blocs nécessaires dans la FAT
     let blocks_needed = (data.len() + 511) / 512;
     let mut chain: [u32; MAX_BLOCKS] = [FAT_END; MAX_BLOCKS];
     let mut found = 0usize;
@@ -301,6 +312,8 @@ pub fn read(name: &[u8], out: &mut [u8]) -> usize {
 /// lit jusqu'a out.len() octets à aprtir de l'offset donnée.
 /// Retourne le nombre d'octets copiés (0 = introuvable ou hors du fichier)
 pub fn read_at(name: &[u8], offset: usize, out: &mut [u8]) -> usize {
+
+    let name = clip(name);
 
     for i in 0..MAX_FILES {
 
@@ -366,6 +379,8 @@ pub fn list(mut cb: impl FnMut(&[u8], u32)) {
 /// Retoune true si trouve et supprime, false si introuvable
 pub fn delete(name: &[u8]) -> bool {
     
+    let name = clip(name);
+
     for i in 0..MAX_FILES {
 
         let e = read_entry(i);
@@ -376,14 +391,8 @@ pub fn delete(name: &[u8]) -> bool {
 
         // Libère la chaine de blocs
         let mut fat = read_fat();
-        let mut blk = e.first;
+        free_chain(&mut fat, e.first);
 
-        while blk != FAT_END && blk < MAX_BLOCKS as u32 {
-
-            let next = fat[blk as usize];
-            fat[blk as usize] = FAT_FREE;
-            blk = next;
-        }
         write_fat(&fat);
 
         // Efface l'entée
