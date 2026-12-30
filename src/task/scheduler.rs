@@ -78,7 +78,11 @@ pub fn spawn(entry: fn()) {
     }
 
     unsafe {
+        // Une tâche kernel tourne dans l'espace d'adressage du kernel. Sans ça,
+        // cr3 reste à 0 et le stub timer charge CR3=0 → triple fault.
+        let kernel_cr3 = (*addr_of!(TASKS))[0].cr3;
         let task = &mut (*addr_of_mut!(TASKS))[slot];
+        task.cr3 = kernel_cr3;
 
         // Le sommet de la pile = adresse du début du tableau + STACK_SIZE
         // (la pile grandit vers le bas en x86, donc on commence en haut)

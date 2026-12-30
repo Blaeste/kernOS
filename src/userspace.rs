@@ -1,4 +1,4 @@
-use core::ptr::addr_of_mut;
+use core::ptr::{addr_of, addr_of_mut};
 
 // Pile ring 3 — même contrainte que KERNEL_INT_STACK : align(16) requis.
 #[repr(align(16))]
@@ -31,9 +31,10 @@ pub fn spawn_user() {
     unsafe {
         let stack_top = addr_of_mut!(USER_STACK.0) as u64 + 8192;
         let entry = user_task as *const () as u64;
-        // Utilise le CR3 courant (kernel) - user_task vit dans l'identity map
-        // dont les huge pages ont le bit USER positionné par boot.asm
-        let cr3 = crate::mem::paging::read_cr3();
+        // user_task vit dans le kernel, que le ring 3 ne peut plus lire : cette
+        // tâche DOIT finir en page fault. C'est notre test d'isolation.
+        // CR3 du kernel explicite : read_cr3() rendrait celui du process interrompu.
+        let cr3 = (*addr_of!(crate::task::scheduler::TASKS))[0].cr3;
         crate::task::scheduler::spawn_ring3(entry, stack_top, cr3);
     }
 }
